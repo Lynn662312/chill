@@ -7,7 +7,7 @@
 
 ## 1. Original standalone environment inventory
 
-Sections 1?6 describe the original standalone art inventory from 5 December. Section 8 records the current playable React game. The main desks, office chair, conference furniture and exterior building already exist. The most useful additions for the **current PM background** are:
+Sections 1 through 6 describe the original standalone art inventory from 5 December. Section 8 records the current playable React game. The main desks, office chair, conference furniture and exterior building already exist. The list below covers additions for the **current PM background**.
 
 1. **One finished player character**, rigged for idle and walking.
 2. **A lounge furniture set:** sofa, coffee table and an optional armchair.
@@ -167,7 +167,7 @@ The React career chooser on port 3000 runs the Day One Sales Executive and Produ
 ### Available in the playable offices
 
 - [x] Original Hi3D workstations, ergonomic chairs, conference furniture and the Product courtyard building. The player uses a derivative of the supplied workstation with the baked laptop removed. The independent laptop can leave the desk.
-- [x] Both room shells are Blender GLBs with modelled floors, glazing, mullions, meeting partitions, directional signs, lights and trim. The Sales floor extends from 28 ? 20 m to 28 ? 24 m. Product extends from 18.5 ? 13.5 m to 23.5 ? 13.5 m. Collision uses the same floor plans as the exports.
+- [x] Both room shells are Blender GLBs with modelled floors, glazing, mullions, meeting partitions, directional signs, lights and trim. The Sales floor is 28 m wide and its depth grew from 20 m to 24 m. The Product studio is 13.5 m deep and its width grew from 18.5 m to 23.5 m. Collision uses the same floor plans as the exports.
 - [x] Reception counter, sofa, armchair, coffee table, cabinets, broadleaf and narrow-leaf plants, espresso machine, pantry counter, ceramic mug, printer, water cooler and reading lamp.
 - [x] Framed planning board with a live face. The Sales board reads calls and CRM entries. The Product board reads file review, the draft solution and meeting progress.
 - [x] Portable laptop with keyboard legends and an independent lid, desk dock, coworker monitor surfaces, research-lounge monitor and wall presentation display. The same laptop model appears on the desk, in the player's hand and at the meeting.
