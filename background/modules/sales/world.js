@@ -4,13 +4,7 @@
 // rings, the customer physically arrives, slides appear on the real screen.
 import * as THREE from 'three';
 import * as S from './scenario.js';
-
-const PROPS = {
-  salesSamples: { file: 'models/sales/product_samples.glb', source: 'tools/blender/sales_props.py', placeholder: 'documents', collider: false },
-  dealBell: { file: 'models/sales/deal_bell.glb', source: 'tools/blender/sales_props.py', placeholder: 'telephone', collider: false, maxMetalness: null, fit: { scale: 1.6 } }, // slightly oversized: it is the goal of the last step
-  contractFolder: { file: 'models/sales/contract_folder.glb', source: 'tools/blender/sales_props.py', placeholder: 'documents', collider: false },
-  brochureStand: { file: 'models/sales/brochure_stand.glb', source: 'tools/blender/sales_props.py', placeholder: 'documents', collider: false },
-};
+import { salesPropAssets } from './assets.js';
 
 // Hotspot labels as a salesperson would name them (match the real world).
 const LABELS = {
@@ -45,7 +39,7 @@ export function createSalesWorld(office, { sound }) {
   async function setup() {
     for (const [id, { name, role }] of Object.entries(S.cast)) office.setNpcInfo(id, { name, role });
     for (const [id, patch] of Object.entries(LABELS)) office.updateInteraction(id, patch);
-    for (const [id, entry] of Object.entries(PROPS)) office.registerAsset(id, entry);
+    for (const [id, entry] of Object.entries(salesPropAssets)) office.registerAsset(id, entry);
     await Promise.all([
       office.addObject({ id: 'sales-brochures', asset: 'brochureStand', position: [9.25, 1.09, 5.62], rotationY: 0 }),
       office.addObject({ id: 'sales-bell', asset: 'dealBell', position: [-3.2, 0.98, -9.62], rotationY: 0,

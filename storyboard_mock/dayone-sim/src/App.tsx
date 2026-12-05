@@ -157,7 +157,7 @@ export default function App() {
   const meetingSlides = useMemo(() => getMeetingSlideDeck(memory), [memory]);
   const canGenerateResults = isResultsRecommended(memory);
   const pcOpen = activePcId !== null;
-  const controlsLocked = pcOpen || handbookOpen || finalizeConfirmOpen;
+  const controlsLocked = pcOpen || phoneOpen || androidOpen || handbookOpen || notesPanelOpen || finalizeConfirmOpen;
   const isOnPhoneCall = activePhoneTarget !== null;
 
   const collectedWordsCount = useMemo(() => {
@@ -1073,6 +1073,7 @@ export default function App() {
     >
       {/* 100% Full-Viewport 3D Office Canvas (Visible behind semi-transparent start screen too!) */}
       <OfficeViewport
+        preview={phase === 'select'}
         role={memory.role}
         cameraPreset={cameraPreset}
         viewMode={viewMode}

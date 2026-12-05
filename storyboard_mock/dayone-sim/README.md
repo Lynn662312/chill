@@ -1,20 +1,23 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# Running the integrated game
 
-# Run and deploy your AI Studio app
+Use Node.js 24, Git and Git LFS. From the repository root, download the runtime models and start the app.
 
-This contains everything you need to run your app locally.
+```sh
+git lfs install
+git lfs pull --include="background/public/models/**"
+cd storyboard_mock/dayone-sim
+npm install
+npm run dev
+```
 
-View your app in AI Studio: https://ai.studio/apps/2a6bf56e-366c-459a-9e77-3ea59b10bf50
+Open [CareerSim on localhost](http://localhost:3000). On Windows PowerShell, use `npm.cmd` if script execution is restricted.
 
-## Run Locally
+Both buttons launch the same simulation server. **Become a Sales** starts the Sales Executive shift on the BeliFlow sales floor. **Become a Product Analyst** starts the product planning shift in the Product Manager studio. Walk with WASD or the arrow keys, drag to look, and use V to switch views. Click the handbook for the desk and colleague PC passwords. Carry the laptop to the glass meeting room to present.
 
-**Prerequisites:**  Node.js
+For live NPC conversations, meeting Q&A and scoring a shift with activity, set `GEMINI_API_KEY` on the server. For local development, copy `.env.example` to `.env` in this folder, enter your own key, and restart the server. The scene, office tools and zero-activity evaluation work without a key.
 
+`npm run build` packages the UI, runtime models for both roles and model library notices in `dist/`. Run the Express server with `NODE_ENV=production` to serve the build and the simulation API together.
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+With the app running, the team can verify both role choices, desk devices and meeting-room paths by running `node tools/dayone-playthrough.mjs` from `background/` with its Playwright dependencies installed.
+
+[Production spec](../../PRODUCTION_SPEC.md) · [Storyline](../../STORYLINE.md) · [Asset checklist](../../doc/Asset_Requirements_Audit.md)

@@ -702,6 +702,7 @@ STRICT OUTPUT FORMAT:
   });
 
   if (process.env.NODE_ENV !== 'production') {
+    app.use('/models', express.static(path.resolve(__dirname, '../../background/public/models')));
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
