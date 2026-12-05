@@ -1,5 +1,8 @@
 // Server-only adapter for the three simulation endpoints. Uses Node's built-in fetch.
+import { setTimeout as delay } from 'node:timers/promises';
+
 export async function generateStructuredJson(params: {
+  signal?: AbortSignal;
   contents: string;
   systemInstruction: string;
   schemaName: string;
@@ -15,14 +18,16 @@ export async function generateStructuredJson(params: {
     text: { format: { type: 'json_schema', name: params.schemaName, strict: true, schema: params.responseSchema } },
   });
   for (let attempt = 0; ; attempt++) {
+    params.signal?.throwIfAborted();
+    const timeout = AbortSignal.timeout(8000);
     const response = await requestFetch('https://api.openai.com/v1/responses', {
       method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-      body, signal: AbortSignal.timeout(8000),
+      body, signal: params.signal ? AbortSignal.any([params.signal, timeout]) : timeout,
     });
     if (!response.ok) {
       await response.body?.cancel();
       if (attempt === 0 && [429, 502, 503, 504].includes(response.status)) {
-        await new Promise(resolve => setTimeout(resolve, 400));
+        await delay(400, undefined, { signal: params.signal });
         continue;
       }
       throw Object.assign(new Error('OpenAI returned HTTP ' + response.status), { status: response.status });

@@ -3,23 +3,19 @@ import type { Request, Response } from 'express';
 import type { CharacterId, NpcResponsePayload, SimulationMemory } from '../src/types/simulation.ts';
 import { ClipCache } from './clip-cache.ts';
 import { ElevenLabsTtsBridge, type Voice } from './ttsBridge.ts';
+import profiles from '../../../ai/voices.json' with { type: 'json' };
 
-// Voice settings from the corresponding ai/objects/*/object.yaml profiles at cf28a1a.
-const profile = (id: string, speed: number): Voice => ({ id, speed, model: 'eleven_flash_v2_5' });
-const bakery = profile('pFZP5JQG7iQjIQuC4Bku', 0.86);
-const cafe = profile('FGY2WhTYpPnrIDTdsKH5', 1.12);
-const furniture = profile('pqHfZKP75CvOlQylNhV4', 1.05);
+// Office visitors and their corresponding phone leads share a voice.
 const voices: Partial<Record<CharacterId, Voice>> = {
-  agency: profile('hpp4J3VqNfWAUOO0d1Us', 1.04), boss: profile('JBFqnCBsd6RMkjVDRZzb', 1.04),
-  manager: profile('EXAVITQu4vr4xnSDxMaL', 1.03), mock_sales: profile('cgSgspJ2msm6clMCkdW9', 1.04),
-  customer_handicraft: bakery, lead_29: bakery, customer_cafe: cafe, lead_37: cafe,
-  customer_furniture: furniture, lead_44: furniture,
+  agency: profiles.agency, boss: profiles.boss, manager: profiles.manager, mock_sales: profiles.sales,
+  customer_handicraft: profiles['customer-bakery'], lead_29: profiles['customer-bakery'],
+  customer_cafe: profiles['customer-cafe'], lead_37: profiles['customer-cafe'],
+  customer_furniture: profiles['customer-furniture'], lead_44: profiles['customer-furniture'],
 };
 const rejectorVoices = [
-  profile('N2lVS1w4EtoT3dr4eOWO', 1.08), profile('Xb7hH8MSUJpSbSDYk0k2', 1.02),
-  profile('IKne3meq5aSn9XLyUdCD', 1.08), profile('SAz9YHcvj6GT2YYXdXww', 1.06),
-  profile('CwhRBWXzGAHq8TQ4Fs17', 1.02), profile('nPczCjzI2devNBz1zQrb', 0.96),
-  profile('XrExE9yKIg1WjnnlVkGX', 0.88), profile('iP95p4xoKVk53GoZ742B', 1.04),
+  profiles['rejector-ah-seng'], profiles['rejector-auntie-bee'], profiles['rejector-bro-kevin'],
+  profiles['rejector-kak-siti'], profiles['rejector-boss-danny'], profiles['rejector-uncle-muthu'],
+  profiles['rejector-miss-wendy'], profiles['rejector-abang-farid'],
 ];
 
 function browserId(req: Request) {

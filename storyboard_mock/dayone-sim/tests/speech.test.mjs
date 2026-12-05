@@ -73,6 +73,26 @@ test('approved office, phone and meeting lines use their verified voices via pri
   assert.equal((await play(phone.audioId)).status, 404);
 });
 
+test('the three Sales buyer numbers use the same voices as their named contacts', async t => {
+  const { post, play, upstream } = await speechServer(t);
+  const sales = createInitialMemory('sales');
+  const analyst = createInitialMemory('analyst');
+  for (const [lead, contact, channel, voiceId] of [
+    ['lead_29', 'customer_handicraft', 'desk', 'pFZP5JQG7iQjIQuC4Bku'],
+    ['lead_37', 'customer_cafe', 'desk', 'FGY2WhTYpPnrIDTdsKH5'],
+    ['lead_44', 'customer_furniture', 'phone', 'pqHfZKP75CvOlQylNhV4'],
+  ]) {
+    for (const input of [
+      { characterId: lead, channel: 'phone', memory: sales },
+      { characterId: contact, channel, memory: analyst },
+    ]) {
+      const reply = await post('npc/respond', input);
+      assert.equal((await play(reply.audioId)).status, 200);
+      assert.equal(new URL(upstream.at(-1).url).pathname.split('/').at(-1), voiceId);
+    }
+  }
+});
+
 test('missing speech key or unavailable upstream preserves the original caption and the game response', async t => {
   const memory = createInitialMemory('analyst');
   const offline = await speechServer(t, false);

@@ -4,6 +4,7 @@ import Ajv, { type ValidateFunction } from 'ajv';
 import { generateStructuredJson as generateOpenAI } from './openai.ts';
 
 export interface StructuredRequest {
+  signal?: AbortSignal;
   contents: string;
   systemInstruction: string;
   schemaName: string;
@@ -66,6 +67,7 @@ export function createAIProvider(
         model,
         contents: request.contents,
         config: {
+          abortSignal: request.signal,
           systemInstruction: request.systemInstruction,
           responseMimeType: 'application/json',
           responseJsonSchema: request.responseSchema,

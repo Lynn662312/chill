@@ -41,6 +41,36 @@ test('health reports provider and boolean key availability without secrets or ba
   for (const route of ['/api/ai/health', '/api/unknown']) assert.equal((await fetch(base + route)).status, 404);
 });
 
+test('leaving an office turn, meeting or report cancels its pending provider request', { timeout: 15000 }, async t => {
+  const memory = createInitialMemory('analyst');
+  memory.notes = 'Check how the bakery records its online cake orders.';
+  for (const [route, input] of [
+    ['/api/npc/respond', { characterId: 'manager' }],
+    ['/api/meeting/question', { speaker: 'boss' }],
+    ['/api/evaluate', {}],
+  ]) {
+    const received = Promise.withResolvers();
+    const aborted = Promise.withResolvers();
+    const { base } = await service(t, { provider: {
+      name: 'gemini',
+      generate({ signal }) {
+        received.resolve();
+        return new Promise((_resolve, reject) => signal.addEventListener('abort', () => {
+          aborted.resolve(signal.reason);
+          reject(signal.reason);
+        }, { once: true }));
+      },
+    } });
+    const controller = new AbortController();
+    const sent = fetch(base + route, { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ...input, memory }), signal: controller.signal });
+    await received.promise;
+    controller.abort();
+    await assert.rejects(sent, { name: 'AbortError' });
+    assert.equal((await aborted.promise).name, 'AbortError');
+  }
+});
+
 test('provider failures yield 200 scripted NPC, meeting and deterministic evaluation fallbacks', async t => {
   const { post } = await service(t, { provider: { name: 'gemini', generate: async () => { throw new Error('secret-key must not leak'); } } });
   const memory = createInitialMemory('sales');

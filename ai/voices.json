@@ -1,0 +1,17 @@
+{
+  "agency": {"id": "hpp4J3VqNfWAUOO0d1Us", "model": "eleven_flash_v2_5", "speed": 1.04},
+  "boss": {"id": "JBFqnCBsd6RMkjVDRZzb", "model": "eleven_flash_v2_5", "speed": 1.04},
+  "manager": {"id": "EXAVITQu4vr4xnSDxMaL", "model": "eleven_flash_v2_5", "speed": 1.03},
+  "sales": {"id": "cgSgspJ2msm6clMCkdW9", "model": "eleven_flash_v2_5", "speed": 1.04},
+  "customer-bakery": {"id": "pFZP5JQG7iQjIQuC4Bku", "model": "eleven_flash_v2_5", "speed": 0.86},
+  "customer-cafe": {"id": "FGY2WhTYpPnrIDTdsKH5", "model": "eleven_flash_v2_5", "speed": 1.12},
+  "customer-furniture": {"id": "pqHfZKP75CvOlQylNhV4", "model": "eleven_flash_v2_5", "speed": 1.05},
+  "rejector-ah-seng": {"id": "N2lVS1w4EtoT3dr4eOWO", "model": "eleven_flash_v2_5", "speed": 1.08},
+  "rejector-auntie-bee": {"id": "Xb7hH8MSUJpSbSDYk0k2", "model": "eleven_flash_v2_5", "speed": 1.02},
+  "rejector-bro-kevin": {"id": "IKne3meq5aSn9XLyUdCD", "model": "eleven_flash_v2_5", "speed": 1.08},
+  "rejector-kak-siti": {"id": "SAz9YHcvj6GT2YYXdXww", "model": "eleven_flash_v2_5", "speed": 1.06},
+  "rejector-boss-danny": {"id": "CwhRBWXzGAHq8TQ4Fs17", "model": "eleven_flash_v2_5", "speed": 1.02},
+  "rejector-uncle-muthu": {"id": "nPczCjzI2devNBz1zQrb", "model": "eleven_flash_v2_5", "speed": 0.96},
+  "rejector-miss-wendy": {"id": "XrExE9yKIg1WjnnlVkGX", "model": "eleven_flash_v2_5", "speed": 0.88},
+  "rejector-abang-farid": {"id": "iP95p4xoKVk53GoZ742B", "model": "eleven_flash_v2_5", "speed": 1.04}
+}

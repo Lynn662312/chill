@@ -6,7 +6,7 @@ CareerSim is a browser-based 3D career simulation where learners experience a re
 
 - `storyboard_mock/dayone-sim/` — main React, Three.js and Express application: role selection, 3D office, devices, simulated laptop/phone interfaces, NPC conversations, scoring and debrief.
 - `background/` — shared office layouts, collision data, 3D asset preparation tools, runtime models and scene smoke tests.
-- `ai/` — character assets, persona/brain experiments, voice/TTS integration work and AI service prototypes. Contracts must be verified before connecting it to the main app.
+- `ai/` — the server-side character voice catalog, ElevenLabs speech bridge and audio clip cache used by the main app. [Character integration notes](ai/README.md)
 - `doc/` — product proposal, production specification, asset audits, integration notes and verification reports.
 - `3d_assets/` — source 3D artwork and Hi3D-generated files used during asset preparation.
 

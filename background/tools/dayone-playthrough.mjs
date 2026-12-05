@@ -15,8 +15,9 @@ const shifts = [
   { role: 'analyst', button: 'Become a Product Analyst', office: 'BeliFlow Product Manager studio', models: ['studio-shell','monitor','hi3d-modern-office-building-3d-miniature-model-allparts-20261205-184735'],
     cast: { must: ['boss', 'manager', 'mock_sales', 'customer_handicraft', 'customer_cafe'], never: [] },
     // Follow the south wall past the collaboration desks and the plant at (8.2, 5.2).
-    lounge: [['s','z',2.5],['a','x',-0.67],['s','z',6.16],['d','x',6.5],['s','z',6.16],['d','x',9.26],['w','z',1.1],['d','x',10.8]], route: [['s', 'z', 2.5], ['a', 'x', -2.7]],
-    tableApproach: [['a','x',-4.65]] },
+    lounge: [['s','z',2.5],['a','x',-0.67],['s','z',6.16],['d','x',6.5],['s','z',6.16],['d','x',9.26],['w','z',1.1],['d','x',10.8]],
+    // Line up with the hub in the open aisle before walking north onto the carpet with the laptop.
+    route: [['s', 'z', 2.5], ['a', 'x', -2.7], ['w', 'z', 0], ['a', 'x', -4.65]], tableApproach: [] },
 ];
 
 // Observe the rendered scene to locate the real meshes, and record the avatar every frame
@@ -39,6 +40,9 @@ function observeScene() {
         const p = avatar.position;
         if (t.last) t.maxStep = Math.max(t.maxStep, Math.hypot(p.x - t.last.x, p.z - t.last.z));
         t.last = { x: p.x, z: p.z };
+        const yaw = avatar.rotation.y;
+        t.steadyYawFrames = Math.abs(yaw - t.lastYaw) < 0.0001 ? t.steadyYawFrames + 1 : 0;
+        t.lastYaw = yaw;
         t.frames++;
         // NPCs too: any visible character that moves more than a stride in one frame teleported.
         const n = window.npcTrack;
@@ -237,8 +241,11 @@ async function faceNorth(page) { return faceYaw(page, 0); }
 
 async function faceYaw(page, desired) {
   for (let i = 0; i < 60; i++) { // controls are locked while an opening line plays, so keep trying
+    // The avatar eases towards the input heading. Software WebGL renders fewer frames than the browser schedules.
+    const frame = await page.evaluate(() => window.avatarTrack.frames);
+    await page.waitForFunction(frame => window.avatarTrack.frames >= frame + 3 && window.avatarTrack.steadyYawFrames >= 2, frame);
     const yaw = await page.evaluate(desired => {
-      const y = window.shiftFrame.scene.getObjectByName('player_avatar').rotation.y - Math.PI - desired;
+      const y = window.avatarTrack.lastYaw - Math.PI - desired;
       return Math.atan2(Math.sin(y), Math.cos(y));
     }, desired);
     if (process.env.DEBUG_PLAYTHROUGH && i % 6 === 5) console.log("  yaw residual", yaw.toFixed(4));
@@ -253,7 +260,6 @@ async function faceYaw(page, desired) {
     await page.mouse.move(x0 + 30, y0, { steps: 2 });
     await page.mouse.move(x0 + span, y0, { steps: Math.max(2, Math.ceil(Math.abs(span - 30) / 20)) });
     await page.mouse.up();
-    await page.waitForTimeout(250);
   }
   if (process.env.DEBUG_SHOT) await page.screenshot({ path: process.env.DEBUG_SHOT });
   throw new Error('Could not turn to yaw ' + desired.toFixed(2));
@@ -281,9 +287,13 @@ async function walkRoute(page, route) {
     for (let tap = 0; (await remaining()) > 0; tap++) {
       if (tap > 40) throw new Error('Walking ' + key + ' to ' + axis + '=' + target + ' stopped at ' + (await where()).join(', '));
       await page.keyboard.down(key);
-      await page.waitForTimeout(60);
-      await page.keyboard.up(key);
-      await page.waitForTimeout(30);
+      try {
+        // A short wall-clock tap can fall entirely between software-rendered frames.
+        const frame = await page.evaluate(() => window.avatarTrack.frames);
+        await page.waitForFunction(frame => window.avatarTrack.frames > frame, frame);
+      } finally {
+        await page.keyboard.up(key);
+      }
     }
     if (process.env.DEBUG_PLAYTHROUGH) console.log('  walked', key, axis, target, (await where()).map(v => v.toFixed(2)).join(','),
       'yaw', (await page.evaluate(() => window.shiftFrame.scene.getObjectByName('player_avatar').rotation.y - Math.PI)).toFixed(3));
@@ -377,7 +387,8 @@ async function verifyBossVisit(browser) {
     stage = 'walking away from the desk';
     await resetTrack(page);
     await setView(page, 'third');
-    await walkRoute(page, [['s','z',2.5],['a','x',-0.67],['s','z',5.9]]);
+    // Walk straight down the open aisle so Richard has to leave his office to reach the player.
+    await walkRoute(page, [['s','z',5.9]]);
     // Only the world positions are sampled from this point. Keep software WebGL inexpensive.
     await page.setViewportSize({ width: 480, height: 320 });
     const visit = async (at, trigger) => {
@@ -497,7 +508,7 @@ try {
     }
     // In the studio the connector is within reach from the hall. Step across the actual
     // room threshold before expecting meeting controls, even when the connector is close.
-    await walkRoute(page, shift.tableApproach);
+    if (shift.tableApproach.length) await walkRoute(page, shift.tableApproach);
     if (!(await cableInstruction.isVisible())) {
       await page.keyboard.down('w');
       try { await cableInstruction.waitFor({ timeout: 15000 }); }

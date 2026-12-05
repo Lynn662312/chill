@@ -16,10 +16,10 @@ The following two modules came from `origin/feat/ai-characters` at `cf28a1aa7cba
 
 | Branch source | Local file |
 | --- | --- |
-| `ai/brain/ttsBridge.ts` | `storyboard_mock/dayone-sim/speech/ttsBridge.ts` with a local environment type and voice error type |
-| `ai/inob/skeleton-tools/packages/inob-tools/src/tts/clip-cache.ts` | `storyboard_mock/dayone-sim/speech/clip-cache.ts` |
+| `ai/brain/ttsBridge.ts` | Same path, adapted to the game's server environment and speech error type |
+| `ai/inob/skeleton-tools/packages/inob-tools/src/tts/clip-cache.ts` | Same path, identical to the branch file, with its license in `ai/inob/LICENSE` |
 
-For each of the following directories, the voice ID, model and speed came from `ai/objects/<directory>/object.yaml`. The local mapping lives in `speech/dialogueAudio.ts`.
+For each of the following directories, `ai/voices.json` carries the voice ID, model and speed from the branch's `ai/objects/<directory>/object.yaml`. The game maps its own cast and telephone contacts to those settings in `speech/dialogueAudio.ts`. Its existing speech module paths re-export the bridge and cache.
 
 - `agency`, `boss`, `manager`, `sales`, `customer-bakery`, `customer-cafe`, `customer-furniture`
 - `rejector-ah-seng`, `rejector-auntie-bee`, `rejector-bro-kevin`, `rejector-kak-siti`, `rejector-boss-danny`, `rejector-uncle-muthu`, `rejector-miss-wendy`, `rejector-abang-farid`
@@ -32,15 +32,18 @@ Voice verification used a synthetic key and a mocked ElevenLabs transport for NP
 
 | Check | Result |
 | --- | --- |
-| `npm.cmd test` | 54 tests passed, including both adapters, the 50-number funnel, spatial routing, evidence-based grading, voice playback, the studio carpet threshold and role resets |
+| `npm.cmd test` | 57 tests passed, including both adapters, request cancellation, the 50-number funnel and buyer voice mapping, spatial routing, evidence-based grading, voice playback, the studio carpet threshold and role resets |
 | Shared background `npm.cmd test` | 31 tests passed, including collision-safe paths, timed meeting reminders and replay |
-| `npm.cmd run lint` and `npm.cmd run build` | TypeScript and the Vite production build passed. Vite reported a large client chunk and mixed static and dynamic Three.js imports |
-| `npm.cmd run test:gemini-live` | Health returned Gemini with a configured key and model. Live NPC, meeting and evaluation requests took 1,047 ms, 1,580 ms and 1,501 ms respectively. Each returned `fallback=false` |
+| `npm.cmd run lint` and `npm.cmd run build` | TypeScript and the Vite production build passed. Vite reported a size warning for the 1.17 MB client chunk (323 kB gzip) |
+| `npm.cmd run test:gemini-live` | Health returned Gemini with a configured key and model. Live NPC, meeting and evaluation requests took 757 ms, 730 ms and 861 ms respectively. Each returned `fallback=false` |
 | `npm.cmd run test:browser-state` | Both roles passed. Coverage included typed calls, captions with a simulated cloud voice outage, work products, reports, replay and role switches |
+| `npm.cmd run test:scene` | Each role passed 55 collision-safe routes with the existing cast during the timed scene audit |
 | `npm.cmd run test:playthrough` | Both 3D shifts passed on the production build, including room entry, cable setup, panel questions, reports, role switches and speech in the lounge. Richard's visit, return and meeting reminder also passed the frame-by-frame movement check |
+| Standalone workplaces | All 18 shared-office browser checks, 15 Sales steps, 5 Product Manager unit tests and 6 Product Manager browser tests passed |
+| Historical mission prototype | Its four engine tests passed. Its archived browser spec has no runnable app or renderer in the reference directory |
 | Production browser bundle | No configured provider key value, provider API hostname or key variable name appeared in the client JavaScript |
 
-With the laptop in hand, the Analyst can stand on the front of the marked meeting carpet while the table prevents another step north. The previous room trigger missed that position by 8 mm. It now begins at the carpet edge, and both role playthroughs reached the live presentation controls. A separate visit check observed Richard approach a player away from their desk, return to his office and later deliver the late meeting reminder. It sampled the characters' movement every rendered frame.
+With the laptop in hand, the Analyst can stand on the front of the marked meeting carpet while the table prevents another step north. The previous room trigger missed that position by 8 mm. It now begins at the carpet edge, and both role playthroughs reached the live presentation controls. The browser driver lines up with the studio hub in the open aisle, waits for the rendered avatar to finish each turn and holds short keypresses through a game frame. A separate visit check observed Richard approach a player away from their desk, return to his office and later deliver the late meeting reminder. It sampled the characters' movement every rendered frame.
 
 ### Files changed for this integration
 
@@ -131,4 +134,4 @@ The earlier verification used the shared scene and objectives. Standalone Playwr
 
 ## Remaining 3D/model gaps
 
-The scene uses the existing procedural humans. The role-model loader expects approved `sales.glb` and `product_analyst.glb` files under `public/models/characters/`. Those role assets were absent in this checkout. The asset audit also lists richer sitting and speaking clips and recorded office ambience. The supplied floor plans depict open doorways. Closed-door blocking passed against a room fixture and the real API. A player-operated 3D door would require scene work. The main client bundle was 1.17 MB minified in the verified build.
+The scene uses the existing procedural humans. The role-model loader expects approved `sales.glb` and `product_analyst.glb` files under `public/models/characters/`. The feature branch supplied two models. Both measured about 1.05 m below the required foot origin, and the Sales model measured 2.081 m against the 2.05 m height limit. Both source assets are available in feature commit `cf28a1a`. The asset audit also lists richer sitting and speaking clips and recorded office ambience. The supplied floor plans depict open doorways. Closed-door blocking passed against a room fixture and the real API. A player-operated 3D door would require scene work. The main client bundle was 1.17 MB minified in the verified build.

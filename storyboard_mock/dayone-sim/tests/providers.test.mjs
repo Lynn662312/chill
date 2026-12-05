@@ -26,15 +26,32 @@ test('Gemini official SDK sends the configured key, model and JSON schema server
 });
 
 test('Gemini deadline satisfies its 10-second minimum and fits inside the route fallback deadline', async () => {
+  const signal = new AbortController().signal;
   const provider = createAIProvider({ AI_PROVIDER: 'gemini', GEMINI_API_KEY: 'fake', GEMINI_MODEL: 'gemini-test' }, {
     gemini: () => ({ models: { generateContent: async ({ config }) => {
+      assert.equal(config.abortSignal, signal);
       assert.ok(config.httpOptions.timeout >= 10000);
       assert.ok(config.httpOptions.timeout < 18000);
       assert.equal(config.httpOptions.retryOptions.attempts, 1);
       return { text: JSON.stringify(value) };
     } } }),
   });
-  assert.deepEqual(await provider.generate(request), value);
+  assert.deepEqual(await provider.generate({ ...request, signal }), value);
+});
+
+test('OpenAI cancels its upstream request and skips retries after the browser leaves', async () => {
+  const controller = new AbortController();
+  let attempts = 0;
+  const provider = createAIProvider({ AI_PROVIDER: 'openai', OPENAI_API_KEY: 'test-key' }, {
+    fetch: async (_url, init) => {
+      attempts++;
+      controller.abort();
+      assert.equal(init.signal.aborted, true);
+      return new Response('', { status: 503 });
+    },
+  });
+  await assert.rejects(provider.generate({ ...request, signal: controller.signal }), { name: 'AbortError' });
+  assert.equal(attempts, 1);
 });
 
 test('OpenAI reuses Responses API adapter and configured model', async () => {
