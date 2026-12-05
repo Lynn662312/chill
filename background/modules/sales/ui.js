@@ -1,20 +1,16 @@
-// DOM layer of the sales module: HUD, panels, toasts, notebook, help, debrief.
-// Design notes (see DESIGN.md): every panel says where you are and what to do
-// next (visibility of status), uses the words of the job (match with the real
-// world), can be closed with Esc or ✕ (user control), keeps the same layout
-// everywhere (consistency), blocks impossible actions with a reason (error
-// prevention), and shows options instead of asking you to remember them
-// (recognition over recall).
+// DOM layer, following the storyboard's minimal HUD (spec §1):
+//   top-right   → meeting clock · view toggle · End Day (+ help, sound)
+//   top-center  → live caption of whoever is speaking (+ repeat)
+//   bottom      → "Say or type something…" + mic + send · Notes · Phone · Handbook
+// Panels (laptop, phones, handbook, debrief) open on top; Esc or ✕ closes them.
 import * as S from './scenario.js';
 
-// ── tiny DOM helper ─────────────────────────────────────────────────────────
 export function h(tag, attrs = {}, ...children) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
     if (v === undefined || v === null || v === false) continue;
     if (k === 'class') el.className = v;
     else if (k === 'text') el.textContent = v;
-    else if (k === 'html') el.innerHTML = v;
     else if (k.startsWith('on')) el.addEventListener(k.slice(2).toLowerCase(), v);
     else if (k === 'style' && typeof v === 'object') for (const [p, val] of Object.entries(v)) { if (p.startsWith('--')) el.style.setProperty(p, val); else el.style[p] = val; }
     else el.setAttribute(k, v === true ? '' : v);
@@ -23,116 +19,145 @@ export function h(tag, attrs = {}, ...children) {
   return el;
 }
 
-const initials = name => name.replace(/^(Puan|Encik|Cik)\s+/, '').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
-const AVATAR = { manager: '#7a4b8a', 'colleague-a': '#2f6f8f', 'colleague-b': '#8f6a2f', 'colleague-c': '#b0436e', receptionist: '#3d8f6a', customer: '#8a5a32', you: '#23443f', nurul: '#6a3d8f' };
-
+const COLORS = { elena: '#7a4b8a', richard: '#2f4a6d', alex: '#a2683c', reception: '#3d8f6a', sarah: '#b0436e', meilin: '#c2703d', marcus: '#2f7a5a', tan: '#7a3b2f', mom: '#c24d7a', you: '#23443f', stranger: '#666', system: '#555' };
 export function speakerInfo(id) {
-  if (id === 'customer') return { name: S.customer.name, role: S.customer.role, color: AVATAR.customer };
-  if (id === 'nurul') return { name: 'Puan Nurul', role: 'Co-owner · Kopi Kita', color: AVATAR.nurul };
-  if (id === 'you') return { name: 'You', role: S.role.title, color: AVATAR.you };
+  if (id === 'you') return { name: 'You', role: S.role.title, color: COLORS.you };
+  if (id === 'stranger') return { name: 'Shop owner', role: 'Cold call', color: COLORS.stranger };
+  if (id === 'system') return { name: 'Phone', role: '', color: COLORS.system };
   const c = S.cast[id];
-  return { name: c?.name || id, role: c?.role || '', color: AVATAR[id] || '#555' };
+  return { name: c?.name || id, role: c?.role || '', color: COLORS[id] || '#555' };
 }
-
-export function avatar(id, size = 44) {
+const initials = name => name.replace(/^(Manager|Boss|Sales|Agency Rep|Bakery Auntie|Cafe Owner|Furniture Boss)\s+/, '').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
+export function avatar(id, size = 40) {
   const s = speakerInfo(id);
   return h('span', { class: 'sx-avatar', style: { background: s.color, width: size + 'px', height: size + 'px', fontSize: Math.round(size * 0.38) + 'px' }, 'aria-hidden': 'true' }, initials(s.name));
 }
 
-export function createUi(root, { onGoTo, onHint, onToggleSound, onOverview, onReset, soundMuted }) {
+export function createUi(root, handlers) {
   root.classList.add('sx');
-  const hud = h('section', { class: 'sx-mission', 'aria-label': 'Mission' });
-  const toolbar = h('nav', { class: 'sx-toolbar', 'aria-label': 'Tools' });
+  const caption = h('section', { class: 'sx-caption', 'aria-live': 'polite', hidden: true });
+  const top = h('nav', { class: 'sx-top', 'aria-label': 'Day controls' });
   const toasts = h('div', { class: 'sx-toasts', role: 'status', 'aria-live': 'polite' });
   const layer = h('div', { class: 'sx-layer' });
-  const xpBadge = h('div', { class: 'sx-xp', 'aria-live': 'polite' });
-  root.append(hud, toolbar, toasts, layer, xpBadge);
+  const bottom = h('section', { class: 'sx-bottom', 'aria-label': 'Talk and tools' });
+  root.append(top, toasts, layer, bottom);
+  // Keep the office's interaction prompt clear of the bottom stack (captions + call banner + talk bar).
+  new ResizeObserver(() => document.documentElement.style.setProperty('--sx-bottom-h', (bottom.hidden ? 0 : bottom.offsetHeight) + 'px')).observe(bottom);
 
-  // ── toolbar (labels + shortcut hints: flexibility & efficiency) ─────────
-  const tb = (label, key, title, fn, extra = {}) => {
-    const b = h('button', { type: 'button', class: 'sx-tool', title: `${title} (${key})`, 'aria-keyshortcuts': key, onclick: () => { fn(); b.blur(); }, ...extra },
-      h('span', { class: 'sx-tool-label' }, label), h('kbd', {}, key));
-    toolbar.append(b);
-    return b;
-  };
-  const buttons = {
-    notebook: tb('Notebook', 'N', 'Your notebook: facts, needs and numbers', () => toggleNotebook()),
-    hint: tb('Ask Daniel', 'Q', 'Ask your mentor for a hint', () => onHint()),
-    overview: tb('Overview', 'V', 'See the whole office', () => onOverview(), { 'aria-pressed': 'false' }),
-    reset: tb('Reset', 'R', 'Back to the entrance', () => onReset()),
-    sound: tb(soundMuted ? 'Sound off' : 'Sound on', 'M', 'Mute or unmute sounds', () => onToggleSound(), { 'aria-pressed': String(!soundMuted) }),
-    help: tb('Help', '?', 'Controls and how the mission works', () => showHelp()),
-  };
+  // ── Top-right ───────────────────────────────────────────────────────────
+  const clockChip = h('div', { class: 'sx-clock', title: 'Time until the 20-minute meeting' });
+  const viewBtn = h('button', { type: 'button', class: 'sx-top-btn', title: 'Switch view (V)', onclick: () => handlers.onView() }, 'Overview', h('kbd', {}, 'V'));
+  const endBtn = h('button', { type: 'button', class: 'sx-top-btn sx-end', onclick: () => handlers.onEndDay() }, 'End Day');
+  const helpBtn = h('button', { type: 'button', class: 'sx-top-btn sx-icon', title: 'Help (?)', 'aria-label': 'Help', onclick: () => handlers.onHelp() }, '?');
+  const soundBtn = h('button', { type: 'button', class: 'sx-top-btn sx-icon', title: 'Sound and voices (M)', 'aria-label': 'Sound', 'aria-pressed': 'true', onclick: () => handlers.onSound() }, '🔊');
+  top.append(clockChip, viewBtn, soundBtn, helpBtn, endBtn);
 
-  // ── Mission HUD (visibility of system status) ───────────────────────────
-  let collapsed = false;
-  function renderMission(state, objectives, progress, xp) {
-    hud.replaceChildren();
-    if (state.stage === 'intro' || state.stage === 'debrief') { hud.hidden = true; return; }
-    hud.hidden = false;
-    const cur = objectives.find(o => o.status === 'current');
-    const done = objectives.filter(o => o.status === 'done').length;
-    hud.append(
-      h('header', { class: 'sx-mission-head' },
-        h('div', {},
-          h('div', { class: 'sx-eyebrow' }, `${S.role.title} · BeliFlow`),
-          h('div', { class: 'sx-mission-title' }, 'The Kopi Kita Deal')),
-        h('button', { type: 'button', class: 'sx-icon-btn', 'aria-expanded': String(!collapsed), title: collapsed ? 'Show objectives' : 'Hide objectives',
-          onclick: () => { collapsed = !collapsed; renderMission(state, objectives, progress, xp); } }, collapsed ? '▾' : '▴')),
-      h('div', { class: 'sx-progress', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': objectives.length, 'aria-valuenow': done, 'aria-label': 'Mission progress' },
-        h('span', { style: { width: Math.round(progress * 100) + '%' } })),
-      cur && h('div', { class: 'sx-current' },
-        h('div', { class: 'sx-step-count' }, `Step ${done + 1} of ${objectives.length} · ${cur.place}`),
-        h('div', { class: 'sx-objective' }, cur.objective),
-        cur.target && h('button', { type: 'button', class: 'sx-btn sx-btn-primary sx-go', onclick: () => onGoTo(cur.target) }, 'Walk there', h('span', { 'aria-hidden': 'true' }, ' →'))),
-      !collapsed && h('ol', { class: 'sx-steps' }, objectives.map(o =>
-        h('li', { class: 'sx-step is-' + o.status, 'aria-current': o.status === 'current' ? 'step' : null },
-          h('span', { class: 'sx-step-dot', 'aria-hidden': 'true' }, o.status === 'done' ? '✓' : ''),
-          h('span', {}, o.title, o.status === 'done' ? h('span', { class: 'sr-only' }, ' (done)') : null)))),
-    );
-    xpBadge.textContent = `★ ${xp} XP`;
+  // ── Caption (who is talking) ────────────────────────────────────────────
+  let lastLine = null, capTimer = null;
+  function showLine(line) {
+    lastLine = line;
+    const s = speakerInfo(line.speaker);
+    caption.replaceChildren(
+      avatar(line.speaker, 34),
+      h('div', { class: 'sx-cap-text' }, h('strong', {}, s.name, line.channel === 'call' ? h('span', { class: 'sx-cap-tag' }, ' · on the phone') : null), h('p', {}, line.text)),
+      h('button', { type: 'button', class: 'sx-cap-repeat', title: 'Hear it again', 'aria-label': 'Repeat', onclick: () => handlers.onRepeat(lastLine) }, '↻'));
+    caption.hidden = false;
+    caption.classList.toggle('is-call', line.channel === 'call');
+    clearTimeout(capTimer);
+    capTimer = setTimeout(() => { caption.hidden = true; }, Math.max(5000, line.text.length * 70));
   }
 
-  // ── Toasts / feedback ───────────────────────────────────────────────────
-  const KIND = { coach: ['Daniel’s tip', '💡'], success: ['Nice work', '✓'], info: ['Update', 'ℹ'], blocked: ['Not yet', '⚠'] };
+  // ── Bottom bar ──────────────────────────────────────────────────────────
+  const banner = h('div', { class: 'sx-call-banner', hidden: true });
+  const input = h('input', { type: 'text', class: 'sx-say', placeholder: 'Say or type something…', 'aria-label': 'Say something', maxlength: 300, autocomplete: 'off' });
+  const mic = h('button', { type: 'button', class: 'sx-mic', title: 'Speak (hold Space while the box is empty, or click)', 'aria-label': 'Speak with the microphone', onclick: () => handlers.onMic() }, '🎤');
+  const send = h('button', { type: 'button', class: 'sx-send', onclick: () => submit() }, 'Send');
+  const tool = (label, key, fn) => h('button', { type: 'button', class: 'sx-tool', title: `${label} (${key})`, onclick: fn }, label, h('kbd', {}, key));
+  const badge = h('span', { class: 'sx-badge', hidden: true });
+  const phoneBtn = tool('Phone', 'P', () => handlers.onPhone());
+  phoneBtn.append(badge);
+  bottom.append(caption, banner,
+    h('div', { class: 'sx-talkrow' },
+      h('form', { class: 'sx-pill', onsubmit: e => { e.preventDefault(); submit(); } }, input, mic, send),
+      tool('Notes', 'N', () => handlers.onNotes()), phoneBtn, tool('Handbook', 'B', () => handlers.onHandbook())));
+  function submit() {
+    const text = input.value.trim();
+    if (!text || input.disabled) return;
+    input.value = '';
+    handlers.onSay(text);
+  }
+  input.addEventListener('keydown', e => { if (e.key === 'Escape') { input.blur(); handlers.onFocusWorld(); } });
+
+  let bannerKey = '';
+  function setTalk({ target, voiceOnly, onCall, callWith, listening }) {
+    input.placeholder = voiceOnly ? 'Voice mode only — tap the mic to speak' : target ? `Say something to ${target}…` : 'Say or type something…';
+    input.disabled = !!voiceOnly;
+    send.disabled = !!voiceOnly;
+    mic.classList.toggle('is-on', !!listening);
+    mic.setAttribute('aria-pressed', String(!!listening));
+    banner.hidden = !onCall;
+    // Rebuild only when it changes, so the Hang up button stays put under the cursor.
+    const key = onCall ? `${callWith}|${!!voiceOnly}` : '';
+    if (key === bannerKey) return;
+    bannerKey = key;
+    if (onCall) banner.replaceChildren(
+      h('span', { class: 'sx-dot', 'aria-hidden': 'true' }), h('strong', {}, `On a call with ${callWith}`),
+      h('span', {}, voiceOnly ? ' · Voice mode only! Tap the 🎤 button to speak.' : ' · Speak or type your reply.'),
+      h('button', { type: 'button', class: 'sx-btn sx-btn-danger sx-btn-sm', onclick: () => handlers.onHangup() }, 'Hang up'));
+  }
+  function setDraft(text) { input.value = text; }
+  function focusSay() { if (!input.disabled) input.focus(); }
+
+  function setClock(text, urgent) { clockChip.textContent = text; clockChip.classList.toggle('is-urgent', !!urgent); }
+  function setBadge(n) { badge.hidden = !n; badge.textContent = n > 9 ? '9+' : String(n); }
+  function setRinging(on) { phoneBtn.classList.toggle('is-ringing', !!on); }
+  function setOverview(on) { viewBtn.firstChild.textContent = on ? 'Follow' : 'Overview'; }
+  function setSound(on) { soundBtn.textContent = on ? '🔊' : '🔇'; soundBtn.setAttribute('aria-pressed', String(on)); }
+  function setHudVisible(on) { top.hidden = !on; bottom.hidden = !on; }
+
+  // ── Toasts ──────────────────────────────────────────────────────────────
+  const KIND = { coach: ['Tip', '💡'], success: ['Nice', '✓'], info: ['Update', 'ℹ'], blocked: ['Not yet', '⚠'], warn: ['Heads up', '⚠'] };
   function feedback(fb, ms) {
     if (!fb?.text) return;
     const [title, icon] = KIND[fb.kind] || KIND.info;
-    const t = h('div', { class: 'sx-toast sx-' + fb.kind },
-      h('span', { class: 'sx-toast-icon', 'aria-hidden': 'true' }, icon),
-      h('div', {}, h('strong', {}, title), h('p', {}, fb.text)),
-      h('button', { type: 'button', class: 'sx-toast-x', 'aria-label': 'Dismiss', onclick: () => t.remove() }, '✕'));
-    toasts.append(t);
-    while (toasts.children.length > 3) toasts.firstChild.remove();
-    const life = ms ?? (fb.kind === 'coach' ? 9000 : fb.kind === 'blocked' ? 6000 : 5000);
-    setTimeout(() => t.classList.add('is-out'), life);
-    setTimeout(() => t.remove(), life + 400);
+    toast(h('div', { class: 'sx-toast sx-' + fb.kind }, h('span', { class: 'sx-toast-icon', 'aria-hidden': 'true' }, icon), h('div', {}, h('strong', {}, fb.title || title), h('p', {}, fb.text))), ms ?? 5500);
   }
-  function clearToasts() { toasts.replaceChildren(); }
-  function xpPop(n) {
-    if (!n) return;
-    const p = h('div', { class: 'sx-xp-pop', 'aria-hidden': 'true' }, `+${n} XP`);
-    root.append(p);
-    setTimeout(() => p.remove(), 1400);
+  function chatToast(who, text, onOpen) {
+    const s = speakerInfo(who);
+    toast(h('button', { type: 'button', class: 'sx-toast sx-chat', onclick: onOpen }, avatar(who, 30), h('div', {}, h('strong', {}, `💬 ${s.name}`), h('p', {}, text))), 7000);
   }
+  function learnToast(card) {
+    toast(h('div', { class: 'sx-toast sx-learn' }, h('span', { class: 'sx-toast-icon', 'aria-hidden': 'true' }, '📘'),
+      h('div', {}, h('strong', {}, `You just used: ${card.subject}`), h('p', {}, h('b', {}, card.title), ' — ', card.text))), 11000);
+  }
+  function toast(el, ms) {
+    const x = h('button', { type: 'button', class: 'sx-toast-x', 'aria-label': 'Dismiss', onclick: () => el.remove() }, '✕');
+    el.append(x);
+    toasts.append(el);
+    while (toasts.children.length > 4) toasts.firstChild.remove();
+    setTimeout(() => el.classList.add('is-out'), ms);
+    setTimeout(() => el.remove(), ms + 400);
+  }
+  const clearToasts = () => toasts.replaceChildren();
 
-  // ── Panels (one at a time; Esc / ✕ always closes if closable) ───────────
-  let panel = null; // { el, onClose, closable, keys }
+  // ── Panels ──────────────────────────────────────────────────────────────
+  let panel = null;
   const listeners = new Set();
-  function openPanel({ title, eyebrow, body, footer, size = 'md', closable = true, onClose, keys, className = '', label }) {
+  function openPanel({ title, eyebrow, body, footer, size = 'md', closable = true, onClose, className = '', kind = '' }) {
     closePanel(true);
     const titleId = 'sx-t-' + Math.random().toString(36).slice(2, 8);
-    const el = h('div', { class: `sx-panel sx-${size} ${className}`, role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId, 'aria-label': label },
+    const el = h('div', { class: `sx-panel sx-${size} ${className}`, role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId },
       h('header', { class: 'sx-panel-head' },
         h('div', {}, eyebrow && h('div', { class: 'sx-eyebrow' }, eyebrow), h('h2', { id: titleId }, title)),
         closable && h('button', { type: 'button', class: 'sx-icon-btn sx-close', 'aria-label': 'Close (Esc)', title: 'Close (Esc)', onclick: () => closePanel() }, '✕')),
       h('div', { class: 'sx-panel-body' }, body),
       footer && h('footer', { class: 'sx-panel-foot' }, footer));
-    const scrim = h('div', { class: 'sx-scrim' }, el);
+    const scrim = h('div', { class: 'sx-scrim' + (kind ? ' sx-scrim-' + kind : '') }, el);
+    scrim.addEventListener('mousedown', e => { if (e.target === scrim && closable) closePanel(); });
     layer.replaceChildren(scrim);
-    panel = { el: scrim, onClose, closable, keys };
+    panel = { el: scrim, onClose, closable, kind };
     listeners.forEach(fn => fn(true));
-    requestAnimationFrame(() => (el.querySelector('[data-autofocus]') || el.querySelector('button:not(.sx-close), input, select, textarea') || el).focus?.({ preventScroll: true }));
+    requestAnimationFrame(() => (el.querySelector('[data-autofocus]') || el.querySelector('input, textarea, button:not(.sx-close)') || el).focus?.({ preventScroll: true }));
     return el;
   }
   function closePanel(silent = false) {
@@ -141,152 +166,33 @@ export function createUi(root, { onGoTo, onHint, onToggleSound, onOverview, onRe
     p.el.remove();
     if (!silent) { p.onClose?.(); listeners.forEach(fn => fn(false)); }
   }
-  const isOpen = () => !!panel;
-  function onPanelChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }
+  const isOpen = (kind) => !!panel && (!kind || panel.kind === kind);
+  const onPanelChange = fn => { listeners.add(fn); return () => listeners.delete(fn); };
 
-  // Numbered options (1–4 keys) — a consistent choice pattern everywhere.
-  function optionList(options, onPick, { disabled = () => false } = {}) {
-    const list = h('div', { class: 'sx-options', role: 'group' });
-    options.forEach((o, i) => {
-      const b = h('button', { type: 'button', class: 'sx-option', 'data-key': String(i + 1), disabled: disabled(o) || null, onclick: () => onPick(o, b) },
-        h('kbd', { 'aria-hidden': 'true' }, String(i + 1)), h('span', {}, o.text));
-      list.append(b);
-    });
-    return list;
+  function confirm({ title, body, ok = 'Confirm', cancel = 'Go back', onOk, onCancel, danger }) {
+    openPanel({ kind: 'confirm', title, eyebrow: 'Are you sure?', size: 'sm', className: 'sx-confirm', body,
+      footer: [h('button', { type: 'button', class: 'sx-btn sx-btn-ghost', 'data-autofocus': true, onclick: () => { closePanel(true); listeners.forEach(fn => fn(false)); onCancel?.(); } }, cancel),
+        h('button', { type: 'button', class: 'sx-btn ' + (danger ? 'sx-btn-danger' : 'sx-btn-primary'), onclick: () => { closePanel(true); listeners.forEach(fn => fn(false)); onOk(); } }, ok)],
+      onClose: onCancel });
   }
 
-  window.addEventListener('keydown', (e) => {
+  // ── Keyboard ────────────────────────────────────────────────────────────
+  window.addEventListener('keydown', e => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    const typing = e.target.closest?.('input, textarea, select');
+    const typing = e.target.closest?.('input, textarea, select, [contenteditable]');
     if (panel) {
-      if (e.key === 'Escape' && panel.closable) { e.preventDefault(); closePanel(); return; }
-      if (typing) return;
-      if (/^[1-9]$/.test(e.key)) {
-        const b = panel.el.querySelector(`.sx-option[data-key="${e.key}"]:not([disabled])`);
-        if (b) { e.preventDefault(); b.click(); return; }
-      }
-      if ((e.key === 'Enter' || e.key === ' ') && e.target === document.body) {
-        const next = panel.el.querySelector('[data-next]:not([disabled])');
-        if (next) { e.preventDefault(); next.click(); }
-      }
-      panel.keys?.(e);
+      if (e.key === 'Escape' && panel.closable) { e.preventDefault(); closePanel(); }
       return;
     }
     if (typing) return;
-    if (e.key === 'n' || e.key === 'N') { e.preventDefault(); toggleNotebook(); }
-    else if (e.key === 'q' || e.key === 'Q') { e.preventDefault(); onHint(); }
-    else if (e.key === 'm' || e.key === 'M') { e.preventDefault(); onToggleSound(); }
-    else if (e.key === '?' || e.key === 'F1') { e.preventDefault(); showHelp(); }
+    const k = e.key.toLowerCase();
+    if (k === 't' || e.key === '/') { e.preventDefault(); focusSay(); }
+    else if (k === 'n') { e.preventDefault(); handlers.onNotes(); }
+    else if (k === 'p') { e.preventDefault(); handlers.onPhone(); }
+    else if (k === 'b') { e.preventDefault(); handlers.onHandbook(); }
+    else if (k === 'm') { e.preventDefault(); handlers.onSound(); }
+    else if (e.key === '?' || e.key === 'F1') { e.preventDefault(); handlers.onHelp(); }
   });
 
-  // ── Dialogue (a speaker line at a time) ─────────────────────────────────
-  function dialogue({ speaker, lines, title, eyebrow, onDone, closable = true, after }) {
-    let i = 0;
-    const text = h('p', { class: 'sx-line', 'aria-live': 'polite' });
-    const count = h('span', { class: 'sx-count' });
-    const nextBtn = h('button', { type: 'button', class: 'sx-btn sx-btn-primary', 'data-next': true, 'data-autofocus': true, onclick: () => step(1) });
-    const backBtn = h('button', { type: 'button', class: 'sx-btn sx-btn-ghost', onclick: () => step(-1) }, '← Back');
-    const s = speakerInfo(speaker);
-    function render() {
-      text.textContent = lines[i];
-      count.textContent = `${i + 1} / ${lines.length}`;
-      nextBtn.textContent = i === lines.length - 1 ? (after ? 'Continue' : 'Done') : 'Next';
-      backBtn.disabled = i === 0;
-    }
-    function step(d) {
-      if (i + d >= lines.length) { closePanel(true); listeners.forEach(fn => fn(false)); onDone?.(); return; }
-      i = Math.max(0, i + d); render();
-    }
-    openPanel({
-      title: title || s.name, eyebrow: eyebrow || s.role, closable, size: 'sm', className: 'sx-dialogue',
-      body: h('div', { class: 'sx-speech' }, avatar(speaker, 56), h('div', {}, h('div', { class: 'sx-speaker' }, s.name), text)),
-      footer: [backBtn, count, nextBtn],
-    });
-    render();
-  }
-
-  // ── Learn card: theory linked to the moment it was used ─────────────────
-  function learnCard(card, onDone) {
-    openPanel({
-      title: card.title, eyebrow: `Learn · ${card.subject}`, size: 'sm', className: 'sx-learn',
-      body: h('div', {}, h('div', { class: 'sx-learn-art', 'aria-hidden': 'true' }, '📘'), h('p', {}, card.text)),
-      footer: [h('span', { class: 'sx-muted' }, 'Saved to your notebook'), h('button', { type: 'button', class: 'sx-btn sx-btn-primary', 'data-next': true, 'data-autofocus': true, onclick: () => { closePanel(true); listeners.forEach(fn => fn(false)); onDone?.(); } }, 'Got it')],
-      onClose: onDone,
-    });
-  }
-
-  // ── Confirm (error prevention for consequential actions) ────────────────
-  function confirm({ title, body, ok = 'Confirm', cancel = 'Go back', onOk, onCancel }) {
-    openPanel({
-      title, eyebrow: 'Check before sending', size: 'sm', className: 'sx-confirm', body,
-      footer: [h('button', { type: 'button', class: 'sx-btn sx-btn-ghost', onclick: () => { closePanel(true); onCancel?.(); } }, cancel),
-        h('button', { type: 'button', class: 'sx-btn sx-btn-primary', 'data-autofocus': true, onclick: () => { closePanel(true); listeners.forEach(fn => fn(false)); onOk(); } }, ok)],
-      onClose: onCancel,
-    });
-  }
-
-  // ── Notebook (recognition rather than recall) ───────────────────────────
-  let notebookState = null, learned = [];
-  function setNotebook(state, learnedCards) { notebookState = state; learned = learnedCards; }
-  function toggleNotebook() {
-    if (panel?.el.querySelector('.sx-notebook')) { closePanel(); return; }
-    const st = notebookState;
-    if (!st) return;
-    const pins = st.pins.map(id => S.crm.facts.find(f => f.id === id)).filter(Boolean);
-    const needs = st.call.revealed.map(id => ({ id, ...S.needs[id] }));
-    const sec = (title, items, empty) => h('section', {}, h('h3', {}, title), items.length ? h('ul', {}, items) : h('p', { class: 'sx-muted' }, empty));
-    openPanel({
-      title: 'Notebook', eyebrow: 'Everything you’ve found so far', size: 'md', className: 'sx-notebook',
-      body: h('div', { class: 'sx-notebook-grid' },
-        sec('Pinned from the CRM', pins.map(f => h('li', {}, '📌 ', f.label)), 'Nothing pinned yet — research the lead in the CRM.'),
-        sec('What the customer told you', needs.map(n => h('li', {}, h('span', { class: 'sx-chip sx-chip-' + n.bant }, n.bant.toUpperCase()), ' ', n.label)), 'Nothing yet — you’ll learn this on the discovery call.'),
-        sec('Key numbers', [
-          h('li', {}, `Orders / month: ${st.pins.includes('volume') ? S.customerNumbers.orders : '?'}`),
-          h('li', {}, `Average order: ${st.pins.includes('volume') ? 'RM' + S.customerNumbers.aov : '?'}`),
-          h('li', {}, `Your discount authority: up to ${S.negotiation.authority.maxDiscount}% for ${S.negotiation.authority.maxMonths} months`),
-          st.plan && h('li', {}, `Recommended plan: ${S.plans.find(p => p.id === st.plan).name}`),
-          st.discount && h('li', {}, `Agreed: ${st.discount.pct}% off for ${st.discount.months} months${st.discount.approved ? ' (approved by Puan Aisyah)' : ''}`),
-        ].filter(Boolean), ''),
-        sec('Learn cards', learned.map(c => h('li', {}, h('strong', {}, c.title), h('span', { class: 'sx-muted' }, ` · ${c.subject}`), h('br'), c.text)), 'Learn cards appear as you complete steps.'),
-      ),
-    });
-  }
-
-  // ── Help / playbook (help & documentation) ──────────────────────────────
-  function showHelp() {
-    if (panel?.el.querySelector('.sx-help')) { closePanel(); return; }
-    const k = (keys, what) => h('tr', {}, h('td', {}, keys.map(x => h('kbd', {}, x))), h('td', {}, what));
-    openPanel({
-      title: 'How to play', eyebrow: 'Help', size: 'md', className: 'sx-help',
-      body: h('div', { class: 'sx-help-grid' },
-        h('section', {}, h('h3', {}, 'Moving around'), h('table', { class: 'sx-keys' }, h('tbody', {},
-          k(['W', 'A', 'S', 'D'], 'Walk (or arrow keys) · hold Shift to hurry'),
-          k(['Click'], 'Walk to a spot, or click a glowing object to use it'),
-          k(['E'], 'Use the highlighted object · Tab picks another nearby'),
-          k(['Drag'], 'Turn the camera · mouse wheel zooms'),
-          k(['V'], 'Overview of the whole office'),
-          k(['R'], 'Back to the entrance')))),
-        h('section', {}, h('h3', {}, 'Mission tools'), h('table', { class: 'sx-keys' }, h('tbody', {},
-          k(['N'], 'Notebook — everything you’ve learned'),
-          k(['Q'], 'Ask Daniel (your mentor) for a hint'),
-          k(['1', '2', '3'], 'Pick a numbered option in a conversation'),
-          k(['Esc'], 'Close a window (your progress is kept)'),
-          k(['M'], 'Sound on / off')))),
-        h('section', { class: 'sx-help-wide' }, h('h3', {}, 'How this works'),
-          h('ul', {},
-            h('li', {}, 'Follow the objective at the top-left. “Walk there” takes you to the right place.'),
-            h('li', {}, 'You can’t fail. A weak choice gets a tip from Daniel and you try again — but your first choices count towards the debrief.'),
-            h('li', {}, 'The debrief uses a fixed rubric: Task accuracy 35 · Evidence 25 · Communication 20 · Process & ethics 20. It is a learning score for this scenario, not a judgement of your career fit.'),
-            h('li', {}, 'Progress saves automatically in this browser. Everything here — company, people, prices — is fictional training content.'))),
-      ),
-    });
-  }
-
-  function setSoundLabel(muted) {
-    buttons.sound.querySelector('.sx-tool-label').textContent = muted ? 'Sound off' : 'Sound on';
-    buttons.sound.setAttribute('aria-pressed', String(!muted));
-  }
-  function setOverview(on) { buttons.overview.setAttribute('aria-pressed', String(on)); }
-
-  return { renderMission, feedback, clearToasts, xpPop, openPanel, closePanel, isOpen, onPanelChange, optionList, dialogue, learnCard, confirm, setNotebook, toggleNotebook, showHelp, setSoundLabel, setOverview, layer, root };
+  return { showLine, setTalk, setDraft, focusSay, setClock, setBadge, setRinging, setOverview, setSound, setHudVisible, feedback, chatToast, learnToast, clearToasts, openPanel, closePanel, isOpen, onPanelChange, confirm, layer, root };
 }
