@@ -1,12 +1,13 @@
 # CareerSim — remaining asset checklist
 
-**Audit date:** 5 December 2026  
+**Audit date:** 6 December 2026
+
 **Basis:** current source code, asset registries, model manifests and GLB metadata in this repository.  
 **Active game:** the storyboard career chooser runs Sales in the shared office and Product Analyst in the Product Manager studio. See the [current asset checklist](#8-integrated-game-asset-checklist) for delivered and pending items. The inventories below also describe the standalone design tools.
 
-## 1. What we actually need next
+## 1. Original standalone environment inventory
 
-The main desks, office chair, conference furniture and exterior building already exist. The most useful additions for the **current PM background** are:
+Sections 1?6 describe the original standalone art inventory from 5 December. Section 8 records the current playable React game. The main desks, office chair, conference furniture and exterior building already exist. The most useful additions for the **current PM background** are:
 
 1. **One finished player character**, rigged for idle and walking.
 2. **A lounge furniture set:** sofa, coffee table and an optional armchair.
@@ -161,33 +162,39 @@ These are proposed project delivery targets, not measured performance guarantees
 
 ## 8. Integrated game asset checklist
 
-Checked items are available in the repository. Empty boxes are outstanding art deliveries. The career chooser opens the integrated Sales shift or the Product Analyst shift in the Product Manager studio.
+The React career chooser on port 3000 runs the Day One Sales Executive and Product Analyst stories, their original devices and the boss meeting. The Sales layout follows Claude's playable Sales demo. Product uses the team's Product Manager studio and courtyard. The proposal also describes future events beyond this art integration.
 
-**Available and in use**
+### Available in the playable offices
 
-- [x] Clean dual-monitor workstation and ergonomic chair in both playable offices.
-- [x] Conference table with integrated seating in both meeting rooms. The integrated Sales layout uses the complete set with one collision footprint.
-- [x] Courtyard office building outside the Product Manager studio.
-- [x] Sales brochure stand at reception and deal bell by the planning board.
-- [x] Sales product sample tray and contract folio on the conference table.
-- [x] Live display faces on the supplied desk and colleague monitors, plus a live meeting screen for the connected laptop.
-- [x] Procedural, interactive work laptop, dock, desk phone and handset, smartphone, handbook, pen and HDMI cable. These can be used while dedicated device models are pending.
+- [x] Original Hi3D workstations, ergonomic chairs, conference furniture and the Product courtyard building. The player uses a derivative of the supplied workstation with the baked laptop removed. The independent laptop can leave the desk.
+- [x] Both room shells are Blender GLBs with modelled floors, glazing, mullions, meeting partitions, directional signs, lights and trim. The Sales floor extends from 28 ? 20 m to 28 ? 24 m. Product extends from 18.5 ? 13.5 m to 23.5 ? 13.5 m. Collision uses the same floor plans as the exports.
+- [x] Reception counter, sofa, armchair, coffee table, cabinets, broadleaf and narrow-leaf plants, espresso machine, pantry counter, ceramic mug, printer, water cooler and reading lamp.
+- [x] Framed planning board with a live face. The Sales board reads calls and CRM entries. The Product board reads file review, the draft solution and meeting progress.
+- [x] Portable laptop with keyboard legends and an independent lid, desk dock, coworker monitor surfaces, research-lounge monitor and wall presentation display. The same laptop model appears on the desk, in the player's hand and at the meeting.
+- [x] Keypad desk phone with liftable receiver, smartphone, stitched handbook, pen and documents. The Android phone and notes panel use the same simulation notes.
+- [x] HDMI hub, loose cable and connected cable, with live connection indicator and presentation slides.
+- [x] Existing Blender Sales props include the brochure stand at reception, deal bell, product sample tray and contract folio.
 
-The older workstation and workstation-row GLBs are also on hand for the standalone shared-office demo. The cluttered desk scan remains available as source art and is disabled in that demo. The active game uses only the optimized GLBs from [the runtime model directory](../background/public/models/).
+### Outstanding
 
-**Outstanding art**
+- [ ] Finished human player and NPC assets with compatible movement, sitting and speaking animations. Current storyboard characters remain playable.
+- [ ] Optional recorded office ambience.
 
-- [ ] Finished rigged player with idle and walk clips.
-- [ ] Finished rigged boss, manager, two walk-in customers and Sales Alex, with shared movement, sitting and speaking animations. The integrated roles currently use the storyboard's animated characters.
-- [ ] Lounge sofa, coffee table and optional armchair.
-- [ ] Indoor plant variants and finished planning-board frame.
-- [ ] Coffee counter, machine and reusable mug.
-- [ ] Finished desk phone with detachable handset, standalone monitor and presentation-screen frame.
-- [ ] Independent portable laptop and dock, smartphone, handbook and HDMI kit. The laptop baked into the supplied workstation is stationary scenery.
-- [ ] Reception counter, storage cabinets, printer and water dispenser.
-- [ ] Optional material maps, environmental audio, signage and small decorative props.
+### Art sources and rebuild
 
-[Sales floor and placements](../background/modules/sales/assets.js) · [Product Manager studio](../background/product-manager/src/studio.js) · [Mission props](../storyboard_mock/dayone-sim/src/scene/officeBuilder.ts)
+The 27 device and furniture files and two room shells are original Blender models. They use metre-scale dimensions and vertex-coloured PBR materials. Timber, upholstery and carpet also carry tiled colour and normal maps. A fitted desk insert restores the surface hidden by the original scanned laptop. The player workstation is derived from the supplied Hi3D desk. All 30 runtime GLBs in this set are in [interiors](../background/public/models/interiors). The [model manifest](../background/public/models/interiors/manifest.json) records the measured bounds, triangle counts, surface materials, texture sizes, byte sizes and moving nodes. Live screens and signs that depend on game state use texture overlays. The remaining supplied Hi3D and Sales assets retain their original locations.
+
+Run the following from the repository root with Blender 4.2 LTS or newer on the path. The shell exporter also uses Node to read the shared room dimensions.
+
+```sh
+blender -b --python-exit-code 1 -P background/tools/blender/office_props.py
+blender -b --python-exit-code 1 -P background/tools/blender/office_shells.py
+cd background
+npm install
+node tools/prepare-interiors.mjs
+```
+
+The [floor plans and lounge placements](../background/src/config/dayOneRooms.js), [device and furniture source](../background/tools/blender/office_props.py), [architecture source](../background/tools/blender/office_shells.py) and [interactive devices](../storyboard_mock/dayone-sim/src/scene/officeBuilder.ts) reproduce the runtime placements.
 
 ## 9. Work that is not solved by new assets
 

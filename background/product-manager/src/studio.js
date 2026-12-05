@@ -148,7 +148,8 @@ export function buildProductStudio(scene, renderer) {
 }
 
 // [x, z, longest footprint dimension in metres, optional yaw in radians].
-const studioPlacements = {
+/** @type {Record<string, number[][]>} */
+export const studioPlacements = {
   desk: [[-0.7, 0, 2.5], [1, -3.7, 2.05], [3.6, -3.7, 2.05], [6.2, -3.7, 2.05]],
   conference: [[-5.2, -3.7, 4.25], [5, 3, 3.45]],
   chair: [[-0.7, 1.35], [1, -2.45], [3.6, -2.45], [6.2, -2.45]].map(([x, z]) => [x, z, 0.65, Math.PI]),

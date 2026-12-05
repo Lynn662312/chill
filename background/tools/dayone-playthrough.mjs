@@ -4,10 +4,10 @@ import { launch } from './browser.mjs';
 
 const baseUrl = process.env.SHIFT_URL || 'http://127.0.0.1:3000';
 const shifts = [
-  { role: 'sales', button: 'Become a Sales', office: 'BeliFlow Sales office', modelCount: 7,
-    desk: [-5.57, 1.8], meetingCamera: [-5.43, -8.01], route: [['a', 'x', -7.38], ['w', 'z', -2.73], ['d', 'x', -6.19]] },
-  { role: 'analyst', button: 'Become a Product Analyst', office: 'BeliFlow Product Manager studio', modelCount: 4,
-    desk: [-0.67, 2.5], meetingCamera: [-3.82, -0.56], route: [['a', 'x', -3.1]] },
+  { role: 'sales', button: 'Become a Sales', office: 'BeliFlow Sales office', models: ['sales-shell','reception','product_samples','deal_bell'],
+    desk: [-5.57, 1.8], meetingCamera: [-5.43, -8.01], lounge: [['a','x',-9.55],['s','z',11.02]], route: [['a', 'x', -7.38], ['w', 'z', -2.73], ['d', 'x', -6.35]] },
+  { role: 'analyst', button: 'Become a Product Analyst', office: 'BeliFlow Product Manager studio', models: ['studio-shell','monitor','hi3d-modern-office-building-3d-miniature-model-allparts-20261205-184735'],
+    desk: [-0.67, 2.5], meetingCamera: [-3.82, -0.56], lounge: [['s','z',5.77],['d','x',9.26],['w','z',1.1],['d','x',10.8]], route: [['a', 'x', -3.1]] },
 ];
 
 // Observe the rendered scene to locate the real meshes. All actions below use mouse and keyboard input.
@@ -50,19 +50,28 @@ function waitForCamera(page, [x, z]) {
   }, { x, z });
 }
 
-async function walkToDoor(page, route) {
-  await page.getByRole('button', { name: 'Switch 1st or 3rd person view' }).click();
+async function walkRoute(page, route) {
+  if (!await page.evaluate(() => window.shiftFrame.scene.getObjectByName('player_avatar').visible)) {
+    await page.getByRole('button', { name: 'Switch 1st or 3rd person view' }).click();
+  }
   await page.waitForFunction(() => window.shiftFrame.scene.getObjectByName('player_avatar').visible);
   for (const [key, axis, target] of route) {
-    const sign = key === 'd' ? 1 : -1;
+    const sign = key === 'd' || key === 's' ? 1 : -1;
     await page.keyboard.down(key);
     try {
       await page.waitForFunction(({ sign, axis, target }) =>
-        sign * window.shiftFrame.scene.getObjectByName('player_avatar').position[axis] >= sign * target, { sign, axis, target });
+        sign * window.shiftFrame.scene.getObjectByName('player_avatar').position[axis] >= sign * target, { sign, axis, target }, {timeout:60000});
+    } catch (error) {
+      const position = await page.evaluate(() => window.shiftFrame.scene.getObjectByName('player_avatar').position.toArray());
+      throw new Error('Walking ' + key + ' to ' + axis + '=' + target + ' stopped at ' + position.join(', '), {cause:error});
     } finally {
       await page.keyboard.up(key);
     }
   }
+}
+
+async function walkToDoor(page, route) {
+  await walkRoute(page, route);
   await page.keyboard.down('w');
   try { await page.getByRole('button', { name: 'Back to Desk' }).waitFor(); }
   finally { await page.keyboard.up('w'); }
@@ -82,13 +91,25 @@ try {
     }));
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
     await page.getByRole('button', { name: shift.button, exact: true }).click();
-    await page.waitForFunction(({ office, modelCount }) => {
+    await page.getByTestId('office-canvas-mount').locator('canvas[aria-label="' + shift.office + '"]').waitFor();
+    await page.waitForFunction(({ office, models: expected }) => {
       const models = new Set();
       window.shiftFrame?.scene.traverse(object => {
         if (object.userData.assetSource === 'glb') models.add(object.userData.assetId);
       });
-      return document.querySelector('canvas[aria-label]')?.getAttribute('aria-label') === office && models.size === modelCount;
+      return document.querySelector('canvas[aria-label]')?.getAttribute('aria-label') === office && document.querySelector('[data-testid="office-canvas-mount"]')?.getAttribute('aria-busy') === 'false'
+        && [...expected,'player-workstation','telephone','laptop','hdmi-loose','presentation-display','armchair','smartphone','handbook','planning-board'].every(id => models.has(id));
     }, shift);
+    assert.equal(await page.getByText('Some office models could not load.').count(), 0);
+    await waitForCamera(page, shift.desk);
+    await clickProp(page, 'mobile_phone');
+    await page.getByRole('button', { name: 'Android Notes', exact: true }).click();
+    await page.getByLabel('Android synced notes').fill('Check the delivery date');
+    await page.getByRole('button', {name: 'Put phone away'}).click();
+    await page.getByRole('button', {name: 'Toggle notes'}).click();
+    assert.equal(await page.getByLabel('Your notes').inputValue(), 'Check the delivery date');
+    await page.getByLabel('Your notes').fill('');
+    await page.getByRole('button', {name: 'Close notes'}).click();
     await waitForCamera(page, shift.desk);
     await clickProp(page, 'handbook');
     await page.getByRole('button', { name: 'Dismiss handbook' }).click();
@@ -115,6 +136,12 @@ try {
       const office = document.querySelector('[data-state="office"]');
       return office && office.dataset.role !== role && office.dataset.laptop === 'desk';
     }, shift.role);
+    const next = shifts.find(other => other.role !== shift.role);
+    await page.waitForFunction(office => document.querySelector('canvas[aria-label]')?.getAttribute('aria-label') === office
+      && document.querySelector('[data-testid="office-canvas-mount"]')?.getAttribute('aria-busy') === 'false', next.office);
+    // End the second shift in the new wing, past the old exterior wall.
+    await waitForCamera(page,next.desk);
+    await walkRoute(page,next.lounge);
     assert.deepEqual(errors, []);
     console.log(shift.office + ' passed');
     await page.close();

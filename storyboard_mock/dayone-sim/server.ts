@@ -2,7 +2,7 @@ import 'dotenv/config';
 import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import { generateStructuredJson } from './openai.ts';
 import {
   GROUND_TRUTH_REQUIREMENTS,
   computeActivityMetrics,
@@ -21,75 +21,18 @@ import type {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const MODEL_FALLBACK_CHAIN = ['gemini-3.1-flash-lite', 'gemini-4-hydrogen'] as const;
-
 function formatFriendlyApiError(err: unknown): string {
   const raw = err instanceof Error ? err.message : String(err ?? '');
   if (/429|RESOURCE_EXHAUSTED|quota/i.test(raw)) {
-    return 'AI voice quota reached for now. Please wait a moment and try again.';
+    return 'OpenAI request limit reached for now. Please wait a moment and try again.';
   }
   if (/503|UNAVAILABLE|overloaded|high demand/i.test(raw)) {
     return 'AI service is busy right now. Please try again in a few seconds.';
   }
-  if (/API_KEY|api key/i.test(raw)) {
-    return 'Gemini API key is missing in server configuration.';
+  if (/API_KEY|api key|HTTP 401|HTTP 403/i.test(raw)) {
+    return 'Check the OpenAI API key configured on the server.';
   }
   return 'Could not reach the AI service right now. Please try again.';
-}
-
-function getGeminiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY || process.env.API_KEY;
-  if (!apiKey) {
-    throw new Error('GEMINI_API_KEY is not configured in environment secrets.');
-  }
-  return new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      },
-    },
-  });
-}
-
-async function generateStructuredJson(
-  ai: GoogleGenAI,
-  params: {
-    contents: string;
-    systemInstruction: string;
-    responseSchema: Record<string, unknown>;
-  }
-): Promise<string> {
-  let lastError: unknown = null;
-  for (const model of MODEL_FALLBACK_CHAIN) {
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        const response = await ai.models.generateContent({
-          model,
-          contents: params.contents,
-          config: {
-            systemInstruction: params.systemInstruction,
-            responseMimeType: 'application/json',
-            responseSchema: params.responseSchema,
-            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-          },
-        });
-        return (response.text ?? '{}').trim();
-      } catch (err) {
-        lastError = err;
-        const msg = err instanceof Error ? err.message : String(err);
-        const isTransient = /503|429|UNAVAILABLE|overloaded|high demand/i.test(msg);
-        if (isTransient && attempt === 0) {
-          await new Promise((r) => setTimeout(r, 450));
-          continue;
-        }
-        break;
-      }
-    }
-  }
-  throw lastError instanceof Error
-    ? lastError
-    : new Error('AI service is temporarily busy. Please try again in a moment.');
 }
 
 function summarizeMemoryForPrompt(memory: SimulationMemory): string {
@@ -441,11 +384,12 @@ VOICE RULES:
 }
 
 const npcResponseSchema = {
-  type: Type.OBJECT,
+  type: 'object',
+  additionalProperties: false,
   properties: {
-    spokenResponse: { type: Type.STRING },
+    spokenResponse: { type: 'string' },
     action: {
-      type: Type.STRING,
+      type: 'string',
       enum: [
         'stay',
         'walk_to_desk',
@@ -459,33 +403,37 @@ const npcResponseSchema = {
       ],
     },
     emotion: {
-      type: Type.STRING,
+      type: 'string',
       enum: ['neutral', 'pleased', 'skeptical', 'impatient', 'encouraging'],
     },
-    unlockDirectory: { type: Type.BOOLEAN },
+    unlockDirectory: { type: 'boolean', description: 'True only for an authorized Apex Agency directory unlock. Otherwise false.' },
     leadOutcome: {
-      type: Type.STRING,
-      enum: ['uncontacted', 'no_answer', 'rejected', 'walk_in_booked', 'phone_deal', 'called'],
+      description: 'Use null when this conversation does not change a lead status.',
+      type: ['string', 'null'],
+      enum: ['uncontacted', 'no_answer', 'rejected', 'walk_in_booked', 'phone_deal', 'called', null],
     },
     scheduleWalkIn: {
-      type: Type.STRING,
-      enum: ['bakery', 'cafe'],
+      description: 'Use null unless this customer has agreed to a new walk-in.',
+      type: ['string', 'null'],
+      enum: ['bakery', 'cafe', null],
     },
   },
-  required: ['spokenResponse', 'action', 'emotion'],
+  required: ['spokenResponse', 'action', 'emotion', 'unlockDirectory', 'leadOutcome', 'scheduleWalkIn'],
 };
 
 const evaluationSchema = {
-  type: Type.OBJECT,
+  type: 'object',
+  additionalProperties: false,
   properties: {
-    overallScore: { type: Type.INTEGER },
+    overallScore: { type: 'integer' },
     breakdown: {
-      type: Type.OBJECT,
+      type: 'object',
+      additionalProperties: false,
       properties: {
-        communication: { type: Type.INTEGER },
-        listeningAndNotes: { type: Type.INTEGER },
-        thinkingAndOrganization: { type: Type.INTEGER },
-        composureUnderPressure: { type: Type.INTEGER },
+        communication: { type: 'integer' },
+        listeningAndNotes: { type: 'integer' },
+        thinkingAndOrganization: { type: 'integer' },
+        composureUnderPressure: { type: 'integer' },
       },
       required: [
         'communication',
@@ -495,19 +443,19 @@ const evaluationSchema = {
       ],
     },
     whatYouDidGreat: {
-      type: Type.STRING,
+      type: 'string',
       description: 'Exactly 2 sentences praising specific real actions, notes, or spoken quotes from this session.',
     },
     whatToImprove: {
-      type: Type.STRING,
+      type: 'string',
       description: 'Exactly 2 sentences of friendly, concrete coaching based on actual missed details or pitch gaps.',
     },
     careerFitRole: {
-      type: Type.STRING,
+      type: 'string',
       enum: ['sales', 'analyst'],
     },
     careerFitExplanation: {
-      type: Type.STRING,
+      type: 'string',
       description: '1 to 2 plain-English sentences explaining why their working style leaned toward Sales Executive or Product Analyst.',
     },
   },
@@ -521,12 +469,12 @@ const evaluationSchema = {
   ],
 };
 
-async function startServer() {
+export async function createSimulationApp() {
   const app = express();
   app.use(express.json({ limit: '2mb' }));
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, hasApiKey: Boolean(process.env.GEMINI_API_KEY || process.env.API_KEY) });
+    res.json({ ok: true, hasApiKey: Boolean(process.env.OPENAI_API_KEY?.trim()), provider: 'openai' });
   });
 
   app.post('/api/npc/respond', async (req, res) => {
@@ -543,7 +491,6 @@ async function startServer() {
         return res.status(400).json({ error: 'Missing characterId or simulation memory.' });
       }
 
-      const ai = getGeminiClient();
       const systemInstruction = buildNpcSystemInstruction(
         characterId,
         memory,
@@ -555,12 +502,14 @@ async function startServer() {
         ? `The student just spoke to you: "${userMessage.trim()}"`
         : `Initiate this interaction naturally based on trigger context: ${triggerEvent || 'greeting'}`;
 
-      const rawText = await generateStructuredJson(ai, {
+      const rawText = await generateStructuredJson({
         contents: promptContent,
         systemInstruction,
-        responseSchema: npcResponseSchema as unknown as Record<string, unknown>,
+        schemaName: 'npc_reply', responseSchema: npcResponseSchema,
       });
       const parsed = JSON.parse(rawText) as NpcResponsePayload;
+      if (parsed.leadOutcome == null) delete parsed.leadOutcome;
+      if (parsed.scheduleWalkIn == null) delete parsed.scheduleWalkIn;
       if (typeof parsed.spokenResponse === 'string') {
         parsed.spokenResponse = simplifySpokenText(parsed.spokenResponse);
       }
@@ -584,13 +533,10 @@ async function startServer() {
         parsed.scheduleWalkIn = 'cafe';
         parsed.leadOutcome = 'walk_in_booked';
       }
-      if (characterId === 'lead_44' || characterId === 'customer_furniture') {
-        parsed.leadOutcome = 'phone_deal';
-      }
 
       return res.json(parsed);
     } catch (err) {
-      const raw = err instanceof Error ? err.message : 'Failed to reach Gemini API.';
+      const raw = err instanceof Error ? err.message : 'Failed to reach OpenAI.';
       console.error('[/api/npc/respond]', raw);
       return res.status(502).json({ error: formatFriendlyApiError(err) });
     }
@@ -609,7 +555,6 @@ async function startServer() {
         return res.status(400).json({ error: 'Missing meeting speaker or simulation memory.' });
       }
 
-      const ai = getGeminiClient();
       const systemInstruction = buildMeetingInterrogationInstruction(
         speaker,
         memory,
@@ -620,12 +565,14 @@ async function startServer() {
         ? `The student just presented on Slide ${(currentSlideIndex ?? 0) + 1}: "${studentPitchText.trim()}"\nRespond verbally and challenge any weak spot or missing requirement.`
         : `The student just stepped up to present Slide ${(currentSlideIndex ?? 0) + 1}. Briefly invite them to pitch their plan or ask an opening tough question based on what is written on the screen.`;
 
-      const rawText = await generateStructuredJson(ai, {
+      const rawText = await generateStructuredJson({
         contents: promptContent,
         systemInstruction,
-        responseSchema: npcResponseSchema as unknown as Record<string, unknown>,
+        schemaName: 'npc_reply', responseSchema: npcResponseSchema,
       });
       const parsed = JSON.parse(rawText) as NpcResponsePayload;
+      if (parsed.leadOutcome == null) delete parsed.leadOutcome;
+      if (parsed.scheduleWalkIn == null) delete parsed.scheduleWalkIn;
       if (typeof parsed.spokenResponse === 'string') {
         parsed.spokenResponse = simplifySpokenText(parsed.spokenResponse);
       }
@@ -650,7 +597,6 @@ async function startServer() {
         return res.json(createZeroActivityReport(memory.role));
       }
 
-      const ai = getGeminiClient();
       const memoryBlock = summarizeMemoryForPrompt(memory);
       const groundTruthBlock = JSON.stringify(
         memory.role === 'sales'
@@ -686,10 +632,10 @@ STRICT OUTPUT FORMAT:
 - "careerFitExplanation": EXACTLY 2 short, plain-English sentences explaining why Sales or Product Analyst fits how they work.
 `;
 
-      const rawText = await generateStructuredJson(ai, {
+      const rawText = await generateStructuredJson({
         contents: 'Generate the end-of-day evaluation JSON report for this student.',
         systemInstruction,
-        responseSchema: evaluationSchema as unknown as Record<string, unknown>,
+        schemaName: 'shift_evaluation', responseSchema: evaluationSchema,
       });
       const parsed = JSON.parse(rawText);
       const normalized = normalizeEvaluationReport(parsed, memory.role, memory);
@@ -717,10 +663,13 @@ STRICT OUTPUT FORMAT:
     });
   }
 
+  return app;
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
+  const app = await createSimulationApp();
   const PORT = Number(process.env.PORT) || 3000;
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`CareerSim server listening on http://0.0.0.0:${PORT}`);
   });
 }
-
-startServer();

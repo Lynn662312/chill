@@ -2,10 +2,12 @@ import * as THREE from 'three';
 import type { RoleType } from '../types/simulation';
 import { layout as salesLayout } from '../../../../background/src/config/layout.js';
 import { CollisionWorld } from '../../../../background/src/world/collision.js';
-import { buildSalesFloor } from '../../../../background/modules/sales/floor.js';
-import { buildProductStudio } from '../../../../background/product-manager/src/studio.js';
-import { stations } from '../../../../background/product-manager/src/layout.js';
-import { ROOM } from '../../../../background/product-manager/src/navigation.js';
+import { furnishSales } from '../../../../background/modules/sales/floor.js';
+import { studioPlacements } from '../../../../background/product-manager/src/studio.js';
+import { stations, assetFiles } from '../../../../background/product-manager/src/layout.js';
+import { salesRoom, studioRoom, salesDressing, studioDressing, interiorFootprints } from '../../../../background/src/config/dayOneRooms.js';
+import { createContactShadowTexture } from './textures';
+import { OfficeModels, interiorFile } from './officeModels';
 
 const point = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const offset = (base: THREE.Vector3, x: number, y: number, z: number) =>
@@ -35,9 +37,7 @@ export function missionLayout(role: RoleType) {
   const meetingBounds = sales
     ? { minX: -13.9, maxX: -5.12, minZ: -9.9, maxZ: door.z - 0.15 }
     : { minX: -9.1, maxX: -2.06, minZ: -6.6, maxZ: door.z - 0.1 };
-  const bounds = sales ? salesLayout.room : {
-    minX: -ROOM.x - 0.25, maxX: ROOM.x + 0.25, minZ: -ROOM.z - 0.25, maxZ: ROOM.z + 0.25,
-  };
+  const bounds = (sales ? salesRoom : studioRoom).room;
   const playerDeskHead = point(spawn.x, 1.48, spawn.z);
   return {
     name: sales ? 'BeliFlow Sales office' : 'BeliFlow Product Manager studio',
@@ -72,25 +72,105 @@ export function missionLayout(role: RoleType) {
 
 export type MissionLayout = ReturnType<typeof missionLayout>;
 
-export function buildWorkplace(scene: THREE.Scene, renderer: THREE.WebGLRenderer, role: RoleType) {
-  const layout = missionLayout(role);
-  const collision = new CollisionWorld(layout.bounds);
-  if (role === 'sales') return { layout, collision, ...buildSalesFloor(scene, renderer, collision) };
+type Dressing = [string, number, number, number, number, number?];
 
-  const studio = buildProductStudio(scene, renderer);
-  scene.environmentIntensity = 0.2;
-  let synced = 0;
-  function syncFootprints() {
-    // The standalone studio pads each obstacle for its player. CollisionWorld adds the radius during movement.
-    for (; synced < studio.colliders.length; synced++) {
-      const { x, z, w, d } = studio.colliders[synced];
-      collision.addBox(x - w + 0.25, x + w - 0.25, z - d + 0.25, z + d - 0.25);
+function addWalls(collision: CollisionWorld, walls: typeof salesRoom.walls) {
+  for (const wall of walls) {
+    const alongX = wall.from[1] === wall.to[1];
+    const axis = alongX ? 0 : 1;
+    const fixed = wall.from[1 - axis];
+    const half = wall.kind === 'glass' ? .045 : .10;
+    let start = Math.min(wall.from[axis], wall.to[axis]);
+    const end = Math.max(wall.from[axis], wall.to[axis]);
+    const add = (a: number, b: number) => {
+      if (b <= a) return;
+      if (alongX) collision.addBox(a, b, fixed - half, fixed + half, wall.id);
+      else collision.addBox(fixed - half, fixed + half, a, b, wall.id);
+    };
+    for (const opening of wall.openings ?? []) {
+      if (opening.type !== 'door' && opening.type !== 'entrance') continue;
+      add(start, opening.from);
+      start = opening.to;
+    }
+    add(start, end);
+  }
+}
+
+function furnishStudio(scene: THREE.Scene, models: OfficeModels, collision: CollisionWorld) {
+  for (const asset of assetFiles) {
+    for (const [x, z, width, yaw = 0] of studioPlacements[asset.role]) {
+      const file = asset.role === 'desk' && x === stations.find(s => s.id === 'analytics')!.x ?
+        interiorFile('player-workstation') : 'models/workplace/' + asset.id + '.glb';
+      const instance = models.mount(scene, file, model => {
+        const box = new THREE.Box3().setFromObject(model);
+        const size = box.getSize(new THREE.Vector3());
+        const center = box.getCenter(new THREE.Vector3());
+        const scale = width / Math.max(size.x, size.z);
+        model.scale.setScalar(scale);
+        model.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
+        if (asset.role !== 'building') collision.addFootprint({
+          x, z, rotationY: yaw, size: [size.x * scale, size.z * scale], id: asset.id,
+        });
+      });
+      instance.position.set(x, asset.role === 'building' ? -.42 : .035, z);
+      instance.rotation.y = yaw;
     }
   }
-  syncFootprints();
-  const missing: string[] = [];
-  const ready = studio.loadFurniture((id, status) => {
-    if (status === 'error') missing.push(id);
-  }, syncFootprints).then(() => missing);
-  return { layout, collision, ready, dispose: studio.dispose };
+  for (let i = 0; i < 7; i++) {
+    const shrub = models.mount(scene, interiorFile('plant-fine'));
+    shrub.position.set(-11 + i * 3.5, -.63, -9.8);
+    shrub.scale.set(1.65, .94, 1.45);
+    shrub.rotation.y = i * 1.7;
+  }
+}
+
+export function buildWorkplace(scene: THREE.Scene, renderer: THREE.WebGLRenderer, role: RoleType, models: OfficeModels) {
+  const layout = missionLayout(role);
+  const sales = role === 'sales';
+  const plan = sales ? salesRoom : studioRoom;
+  const collision = new CollisionWorld(layout.bounds);
+  addWalls(collision, plan.walls as typeof salesRoom.walls);
+  scene.background = new THREE.Color(sales ? '#dce6e8' : '#dce7e3');
+  scene.fog = new THREE.Fog(scene.background, 26, 74);
+  scene.environmentIntensity = .45;
+  scene.add(new THREE.HemisphereLight('#fff7e8', '#babbaa', 1.45));
+  const sun = new THREE.DirectionalLight('#fff2db', 2.4);
+  sun.position.set(-10, 16, -8);
+  sun.castShadow = renderer.shadowMap.enabled;
+  Object.assign(sun.shadow.camera, { left: -20, right: 20, top: 18, bottom: -18, near: 1, far: 58 });
+  sun.shadow.mapSize.set(2048,2048);
+  sun.shadow.normalBias = .035;
+  scene.add(sun);
+  models.mount(scene, interiorFile(sales ? 'sales-shell' : 'studio-shell'), model => {
+    model.getObjectByName('Ceiling')?.traverse(child => { child.castShadow = false; });
+  });
+  if (sales) furnishSales(scene, models, collision);
+  else furnishStudio(scene, models, collision);
+  for (const [name, x, y, z, angle, scale = 1] of (sales ? salesDressing : studioDressing) as Dressing[]) {
+    const prop = models.mount(scene, interiorFile(name));
+    prop.position.set(x, y, z);
+    prop.scale.setScalar(scale);
+    prop.rotation.y = THREE.MathUtils.degToRad(angle);
+    const footprint = interiorFootprints[name];
+    if (footprint) collision.addFootprint({ x, z, rotationY: prop.rotation.y,
+      size: [footprint[0] * scale, footprint[1] * scale], id: name });
+  }
+  function addContactShadows() {
+    // One soft-shadow draw call also grounds the furniture on software-rendered laptops.
+    const obstacles = collision.boxes.filter(b => b.id && !plan.walls.some(w => w.id === b.id));
+    const mat = new THREE.MeshBasicMaterial({ map:createContactShadowTexture(), transparent:true,
+      depthWrite:false, opacity:.72, toneMapped:false });
+    const shadows = new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1),mat,obstacles.length);
+    const transform = new THREE.Object3D();
+    transform.rotation.x = -Math.PI / 2;
+    obstacles.forEach((box,i) => {
+      transform.position.set((box.minX+box.maxX)/2,.029,(box.minZ+box.maxZ)/2);
+      transform.scale.set((box.maxX-box.minX)*1.5+.3,(box.maxZ-box.minZ)*1.5+.3,1);
+      transform.updateMatrix();
+      shadows.setMatrixAt(i,transform.matrix);
+    });
+    shadows.renderOrder=1;
+    scene.add(shadows);
+  }
+  return { layout, collision, addContactShadows };
 }

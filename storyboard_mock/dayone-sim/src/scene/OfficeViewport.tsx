@@ -1,3 +1,5 @@
+import { OfficeModels } from './officeModels';
+import type { BoardCard } from './officeBuilder';
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -58,6 +60,7 @@ interface OfficeViewportProps {
   activeSlideIndex: number;
   deskPcScreen: PcScreenRenderState;
   sidePcScreen: PcScreenRenderState;
+  board: BoardCard[];
   laptopState: LaptopState;
   onSelectObject: (target: SceneInteractTarget) => void;
   onWalkIntoMeeting: () => void;
@@ -95,6 +98,7 @@ export function OfficeViewport({
   deskPcScreen,
   sidePcScreen,
   laptopState,
+  board,
   onSelectObject,
   onWalkIntoMeeting,
 }: OfficeViewportProps) {
@@ -104,6 +108,8 @@ export function OfficeViewport({
   const [assetStatus, setAssetStatus] = useState<'loading' | 'ready' | 'partial'>('loading');
 
   // Refs synced from React props so WebGLRenderer mounts once and never tears down on UI updates
+  const boardRef = useRef<((cards: BoardCard[]) => void) | null>(null);
+  useEffect(() => { boardRef.current?.(board); }, [board]);
   const previewRef = useRef(preview);
   previewRef.current = preview;
   const presetRef = useRef<CameraPreset>(cameraPreset);
@@ -218,7 +224,8 @@ export function OfficeViewport({
       0.1,
       120
     );
-    const workplace = buildWorkplace(scene, renderer, role);
+    const models = new OfficeModels();
+    const workplace = buildWorkplace(scene, renderer, role, models);
     const { layout, collision } = workplace;
     const { presets, waypoints } = layout;
     renderer.domElement.setAttribute("aria-label", layout.name);
@@ -226,7 +233,9 @@ export function OfficeViewport({
     camera.position.copy(initCam.pos);
     const currentLook = initCam.look.clone();
     camera.lookAt(currentLook);
-    const office = buildMissionProps(scene, renderer, layout);
+    const office = buildMissionProps(scene, renderer, layout, models);
+    boardRef.current = office.drawBoard;
+    office.drawBoard(board);
     slideCanvasRef.current = office.slideCanvas;
     slideTexRef.current = office.slideTexture;
     drawSlideToCanvas(
@@ -257,13 +266,7 @@ export function OfficeViewport({
 
     // Build Player Avatar for 3rd-person view + sleek carried laptop mesh
     const playerRig = buildPlayerAvatarRig(office.contactShadowTex);
-    const carriedLaptopGeo = new THREE.BoxGeometry(0.36, 0.025, 0.25);
-    const carriedLaptopMat = new THREE.MeshStandardMaterial({
-      color: 0xcbd5e1,
-      roughness: 0.28,
-      metalness: 0.72,
-    });
-    const carriedLaptopMesh = new THREE.Mesh(carriedLaptopGeo, carriedLaptopMat);
+    const carriedLaptopMesh = office.carriedLaptop;
     carriedLaptopMesh.position.set(0.24, 1.02, -0.22);
     carriedLaptopMesh.rotation.set(0.18, 0.15, -0.1);
     carriedLaptopMesh.visible = false;
@@ -303,14 +306,18 @@ export function OfficeViewport({
 
     let disposed = false;
     let furnished = false;
-    workplace.ready.then(missing => {
+    models.ready().then(missing => {
       if (disposed) return;
       furnished = true;
+      workplace.addContactShadows();
+      if (missing.length) console.warn('Office models unavailable', missing);
+      renderer.shadowMap.needsUpdate = true;
       setAssetStatus(missing.length ? 'partial' : 'ready');
     });
 
     // Mouse look + keyboard WASD / Arrow walking
     let dragging = false;
+    let pressX = 0, pressY = 0;
     let dragStartX = 0;
     let dragStartY = 0;
     let dragMoved = false;
@@ -319,33 +326,38 @@ export function OfficeViewport({
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
     let lastRaycastMs = 0;
-    let hoveredMesh: THREE.Mesh | null = null;
     let lastHoverLabel = '';
-
-    const setHoverEmissive = (mesh: THREE.Mesh | null, on: boolean) => {
-      if (!mesh) return;
-      const mat = mesh.material as THREE.MeshStandardMaterial;
-      if (mat && mat.emissive) {
-        mat.emissive.setHex(on ? 0x3b4d63 : 0x000000);
-        mat.emissiveIntensity = on ? 0.5 : 0;
-      }
-    };
+    const edgeGeometry = new THREE.BoxGeometry(1, 1, 1);
+    const outline = new THREE.LineSegments(new THREE.EdgesGeometry(edgeGeometry),
+      new THREE.LineBasicMaterial({color:0xd7b879,transparent:true,opacity:.74,depthWrite:false}));
+    edgeGeometry.dispose();
+    outline.visible = false;
+    scene.add(outline);
+    const hoverBounds = new THREE.Box3();
+    function highlight(object: THREE.Object3D | null) {
+      outline.visible = !!object && !['character','meeting'].includes(object.userData.interactType);
+      if (!outline.visible || !object) return;
+      hoverBounds.setFromObject(object);
+      hoverBounds.getCenter(outline.position);
+      hoverBounds.getSize(outline.scale);
+      outline.scale.clampScalar(.012, 3.5);
+    }
 
     const onPointerDown = (e: PointerEvent) => {
       if (controlsLockedRef.current) return;
       dragging = true;
       dragMoved = false;
-      dragStartX = e.clientX;
-      dragStartY = e.clientY;
+      pressX = dragStartX = e.clientX;
+      pressY = dragStartY = e.clientY;
     };
 
     const onPointerMove = (e: PointerEvent) => {
-      if (controlsLockedRef.current) return;
+      if (controlsLockedRef.current) { outline.visible = false; return; }
 
       if (dragging && (presetRef.current === 'desk' || presetRef.current === 'visitor')) {
         const dx = e.clientX - dragStartX;
         const dy = e.clientY - dragStartY;
-        if (Math.abs(dx) > 4 || Math.abs(dy) > 4) dragMoved = true;
+        if (Math.hypot(e.clientX - pressX, e.clientY - pressY) > 4) dragMoved = true;
         playerYaw -= dx * 0.0045;
         lookPitch = THREE.MathUtils.clamp(lookPitch - dy * 0.004, -1.05, 0.75);
         dragStartX = e.clientX;
@@ -366,16 +378,8 @@ export function OfficeViewport({
       const validHit = hits.find(h => isVisible(h.object));
 
       if (validHit) {
-        const data = validHit.object.userData as {
-          label?: string;
-          highlightMesh?: THREE.Mesh;
-        };
-        const nextHighlight = data.highlightMesh || null;
-        if (hoveredMesh !== nextHighlight) {
-          setHoverEmissive(hoveredMesh, false);
-          hoveredMesh = nextHighlight;
-          setHoverEmissive(hoveredMesh, true);
-        }
+        const data = validHit.object.userData as { label?: string };
+        highlight(validHit.object);
         renderer.domElement.style.cursor = 'pointer';
         const tipLabel = data.label || '';
         if (tipLabel !== lastHoverLabel) {
@@ -385,10 +389,7 @@ export function OfficeViewport({
           setHoverTip({ label: tipLabel, x: e.clientX, y: e.clientY });
         }
       } else {
-        if (hoveredMesh) {
-          setHoverEmissive(hoveredMesh, false);
-          hoveredMesh = null;
-        }
+        highlight(null);
         renderer.domElement.style.cursor = 'grab';
         if (lastHoverLabel) {
           lastHoverLabel = '';
@@ -399,6 +400,7 @@ export function OfficeViewport({
 
     const onPointerUp = (e: PointerEvent) => {
       if (!dragging) return;
+      outline.visible = false;
       const wasDrag = dragMoved;
       dragging = false;
       if (wasDrag || controlsLockedRef.current) return;
@@ -585,7 +587,9 @@ export function OfficeViewport({
     const tick = () => {
       if (disposed) return;
       const now = performance.now();
-      const dt = Math.min(0.08, (now - lastTime) / 1000);
+      const frameSeconds = (now - lastTime) / 1000;
+      const dt = Math.min(.08, frameSeconds);
+      const walkSeconds = Math.min(.18, frameSeconds);
       lastTime = now;
       elapsed += dt;
 
@@ -644,7 +648,7 @@ export function OfficeViewport({
           const rightX = Math.cos(playerYaw);
           const rightZ = -Math.sin(playerYaw);
 
-          const nextX = playerPos.x + (forwardX * nf + rightX * ns) * speed * dt;
+          const nextX = playerPos.x + (forwardX * nf + rightX * ns) * speed * walkSeconds;
           const nextZ = playerPos.z + (forwardZ * nf + rightZ * ns) * speed * dt;
 
           const resolved = collision.move(playerPos.x, playerPos.z, nextX - playerPos.x, nextZ - playerPos.z, 0.25);
@@ -775,7 +779,8 @@ export function OfficeViewport({
       window.removeEventListener('blur', onBlur);
       window.removeEventListener('resize', onResize);
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
-      workplace.dispose();
+      boardRef.current = null;
+      models.dispose();
       office.dispose();
       disposeObjectResources(scene);
       slideCanvasRef.current = slideTexRef.current = null;
@@ -795,22 +800,19 @@ export function OfficeViewport({
         aria-busy={!webglFallback && assetStatus === "loading"}
         className="w-full h-full"
       />
-      {webglFallback && (
-        <div className="absolute inset-0 grid place-content-center bg-stone-200 text-center text-stone-700">
-          <p className="font-semibold">3D Office View Unavailable</p>
+      {(webglFallback || assetStatus === "partial") && (
+        <div className={webglFallback ? "absolute inset-0 grid place-content-center bg-stone-200 text-center text-stone-700" : "absolute left-3 top-20 rounded-lg bg-white/95 p-3 text-stone-800"}>
+          <p role="status" className="font-semibold">{webglFallback ? "3D Office View Unavailable" : "Some office models could not load."}</p>
           {!controlsLocked && cameraPreset !== "meeting" && (
             <nav aria-label="Office tools" className="mt-3 flex flex-wrap justify-center gap-2 px-4">
               {([["pc_desk", "Work laptop"], ["pc_colleague", "Side PC"], ["handbook", "Handbook"],
-                ["phone", "Desk phone"], ["meeting", "Meeting room"]] as const).map(([target, label]) => (
+                ["phone", "Desk phone"], ["mobile_phone", "My phone"], ["meeting", "Meeting room"]] as const).map(([target, label]) => (
                 <button key={target} type="button" onClick={() => onSelectObject(target)}
                   className="rounded-lg bg-stone-800 px-3 py-2 text-sm text-white">{label}</button>
               ))}
             </nav>
           )}
         </div>
-      )}
-      {!webglFallback && assetStatus === 'partial' && (
-        <p role="status" className="absolute left-3 top-3 rounded bg-stone-900/85 px-3 py-2 text-xs text-white">Some office furniture could not load.</p>
       )}
       {hoverTip && !controlsLocked && (
         <div

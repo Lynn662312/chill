@@ -1,53 +1,28 @@
-// The shared BeliFlow floor, furnished for the storyboard's sales shift.
+// Place the Sales demo's furniture and supplied Hi3D assets on its authored floor plan.
 import * as THREE from 'three';
-import { layout } from '../../src/config/layout.js';
-import { buildArchitecture } from '../../src/world/architecture.js';
-import { createMaterials } from '../../src/world/materials.js';
-import { createPlaceholderFactory } from '../../src/world/placeholders.js';
-import { AssetLibrary } from '../../src/world/assetLibrary.js';
 import { salesFloorAssets, salesFloorObjects } from './assets.js';
 
-export function buildSalesFloor(scene, renderer, collision) {
-  scene.background = new THREE.Color('#dfe6e8');
-  scene.environmentIntensity = 0.55;
-  scene.add(new THREE.HemisphereLight('#fffdf6', '#b9b2a4', 1.25));
-  const sun = new THREE.DirectionalLight('#fff4e2', 1.7);
-  sun.position.set(6, 14, 5);
-  sun.castShadow = renderer.shadowMap.enabled;
-  Object.assign(sun.shadow.camera, { left: -16, right: 16, top: 14, bottom: -14, near: 1, far: 40 });
-  sun.shadow.normalBias = 0.03;
-  scene.add(sun);
-
-  const materials = createMaterials();
-  const architecture = buildArchitecture({ layout, materials, collision });
-  scene.add(architecture.group);
-  const placeholders = createPlaceholderFactory(materials, layout);
-  const library = new AssetLibrary({ registry: salesFloorAssets, baseUrl: new URL('./', document.baseURI).href,
-    placeholders, maxAnisotropy: Math.min(4, renderer.capabilities.getMaxAnisotropy()) });
-  let disposed = false;
-  const objects = salesFloorObjects;
-
-  const ready = library.preload(objects.map(item => item.asset)).then(report => {
-    if (disposed) { library.dispose(); return []; }
-    for (const { id, asset, position, rotationY = 0 } of objects) {
-      const { object, footprint } = library.instantiate(asset);
-      object.name = id;
-      object.position.fromArray(position);
-      object.rotation.y = THREE.MathUtils.degToRad(rotationY);
-      scene.add(object);
-      if (footprint) collision.addFootprint({ x: position[0], z: position[2], rotationY: object.rotation.y, ...footprint, id });
+export function furnishSales(scene, models, collision) {
+  for (const item of salesFloorObjects) {
+    const { id, asset, position, rotationY = 0 } = item;
+    const entry = salesFloorAssets[asset];
+    const file = id === 'workstation-1-desk' ? 'models/interiors/player-workstation.glb' : entry.file;
+    const root = models.mount(scene, file, model => {
+      if (asset === 'telephone') model.getObjectByName('Handset')?.position.add(new THREE.Vector3(-.075,.082,0));
+      const bounds = new THREE.Box3().setFromObject(model);
+      const size = bounds.getSize(new THREE.Vector3());
+      const scale = entry.fit?.width ? entry.fit.width / size.x
+        : entry.fit?.height ? entry.fit.height / size.y : entry.fit?.scale ?? 1;
+      // Bounds are measured in the asset's local frame before the placement is transformed.
+      model.scale.setScalar(scale);
+      const center = bounds.getCenter(new THREE.Vector3());
+      model.position.set(-center.x * scale, -bounds.min.y * scale, -center.z * scale);
+    });
+    root.name = id;
+    root.position.fromArray(position);
+    root.rotation.y = THREE.MathUtils.degToRad(rotationY);
+    if (entry.collider?.size) {
+      collision.addFootprint({ x: position[0], z: position[2], rotationY: root.rotation.y, ...entry.collider, id });
     }
-    renderer.shadowMap.needsUpdate = true;
-    return Object.values(report).filter(entry => entry.file && entry.source !== 'glb').map(entry => entry.file);
-  });
-  return {
-    ready,
-    dispose() {
-      disposed = true;
-      architecture.dispose();
-      placeholders.dispose();
-      library.dispose();
-      materials.dispose();
-    },
-  };
+  }
 }

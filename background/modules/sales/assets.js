@@ -10,8 +10,16 @@ export const salesPropAssets = {
 };
 
 const supplied = role => 'models/workplace/' + assetFiles.find(asset => asset.role === role).id + '.glb';
+const interior = {
+  receptionDesk: 'reception', telephone: 'telephone', documents: 'documents', sofa: 'sofa',
+  coffeeTable: 'coffee-table', plant: 'plant-broad', planningBoard: 'planning-board', cabinet: 'cabinet',
+  pantryCounter: 'pantry-counter', printer: 'printer', waterDispenser: 'water-cooler',
+};
 export const salesFloorAssets = {
   ...assets, ...salesPropAssets,
+  ...Object.fromEntries(Object.entries(interior).map(([id, name]) => [
+    id, { ...assets[id], file: 'models/interiors/' + name + '.glb' },
+  ])),
   workstation: { file: supplied('desk'), fit: { width: 2.5 }, placeholder: 'workstation',
     collider: { size: [2.5, 1.17] } },
   meetingTable: { file: supplied('conference'), fit: { width: 4.25 }, placeholder: 'meetingTable',
@@ -35,11 +43,17 @@ function furnishings() {
     { id: 'team-chair-' + i, asset: 'officeChair', position: [-11.1, 0, z], rotationY: -90 },
   ]);
   return [
-    ...objects.map(item => item.id === 'manager-desk' ? { ...item, asset: 'workstation', rotationY: 180 } : item),
+    ...objects.map(item => {
+      if (item.id === 'manager-desk') return { ...item, asset: 'workstation', rotationY: 180 };
+      if (item.id === 'manager-phone' || item.id === 'manager-docs') {
+        return { ...item, position: [item.position[0], .655, item.position[2]] };
+      }
+      return item;
+    }),
     ...chairs, ...teamRow,
     { id: 'customer-chair', asset: 'officeChair', position: [-5.6, 0, -1.98], rotationY: 0 },
     { id: 'sales-brochures', asset: 'brochureStand', position: [9.25, 1.09, 5.62] },
-    { id: 'sales-bell', asset: 'dealBell', position: [-3.2, 0.98, -9.62] },
+    { id: 'sales-bell', asset: 'dealBell', position: [-3.2, 1.10, -9.62] },
     { id: 'sales-samples', asset: 'salesSamples', position: [-10.3, 1.05, -6.85] },
     { id: 'sales-contract', asset: 'contractFolder', position: [-9.15, 1.05, -7.05], rotationY: 12 },
   ];

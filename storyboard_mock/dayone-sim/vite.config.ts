@@ -15,6 +15,10 @@ const runtimeModels = new Set([
 const background = path.resolve(import.meta.dirname, '../../background');
 const sharedPublic = path.join(background, 'public');
 
+// Include every authored interactive prop and both baked floor plans.
+const interiors = JSON.parse(fs.readFileSync(path.join(sharedPublic, 'models/interiors/manifest.json'), 'utf8'));
+for (const file of Object.keys(interiors)) runtimeModels.add('models/interiors/' + file);
+
 export default defineConfig(() => {
   return {
     plugins: [

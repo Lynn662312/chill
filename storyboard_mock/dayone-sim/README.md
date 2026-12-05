@@ -14,9 +14,9 @@ Open [CareerSim on localhost](http://localhost:3000). On Windows PowerShell, use
 
 Both buttons launch the same simulation server. **Become a Sales** starts the Sales Executive shift on the BeliFlow sales floor. **Become a Product Analyst** starts the product planning shift in the Product Manager studio. Walk with WASD or the arrow keys, drag to look, and use V to switch views. Click the handbook for the desk and colleague PC passwords. Carry the laptop to the glass meeting room to present.
 
-For live NPC conversations, meeting Q&A and scoring a shift with activity, set `GEMINI_API_KEY` on the server. For local development, copy `.env.example` to `.env` in this folder, enter your own key, and restart the server. The scene, office tools and zero-activity evaluation work without a key.
+For live NPC conversations, meeting Q&A and scoring a shift with activity, set `OPENAI_API_KEY` on the server. For local development, copy `.env.example` to `.env` in this folder, enter your own key, and restart the server. The scene, office tools and zero-activity evaluation work without a key.
 
-`npm run build` packages the UI, runtime models for both roles and model library notices in `dist/`. Run the Express server with `NODE_ENV=production` to serve the build and the simulation API together.
+`npm run build` packages the UI, the updated Blender interiors, supplied Hi3D models and model library notices in `dist/`. Run the Express server with `NODE_ENV=production` to serve the build and the simulation API together.
 
 With the app running, the team can verify both role choices, desk devices and meeting-room paths by running `node tools/dayone-playthrough.mjs` from `background/` with its Playwright dependencies installed.
 

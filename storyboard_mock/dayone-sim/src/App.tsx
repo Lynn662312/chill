@@ -157,7 +157,17 @@ export default function App() {
   const meetingSlides = useMemo(() => getMeetingSlideDeck(memory), [memory]);
   const canGenerateResults = isResultsRecommended(memory);
   const pcOpen = activePcId !== null;
-  const controlsLocked = pcOpen || phoneOpen || androidOpen || handbookOpen || notesPanelOpen || finalizeConfirmOpen;
+  const board = useMemo(() => memory.role === 'sales' ? [
+    { heading: 'Call list', line: (memory.agencyDirectoryUnlocked ? 50 : 25) + ' contacts' },
+    { heading: 'Reached out', line: memory.leads.filter(l => l.status !== 'uncontacted').length + ' dialled' },
+    { heading: 'Pipeline', line: memory.crmEntries.length + ' entries in CRM' },
+  ] : [
+    { heading: 'Client requests', line: memory.clientRequestsRead ? 'Files reviewed' : 'Review the handover' },
+    { heading: 'Build plan', line: memory.techSpec.proposedSolution.trim() ? 'Solution drafted' : 'Scope the work' },
+    { heading: 'Review', line: memory.meetingStarted ? 'Meeting underway' : 'Prepare the pitch' },
+  ], [memory.role, memory.agencyDirectoryUnlocked, memory.leads, memory.crmEntries.length,
+    memory.clientRequestsRead, memory.techSpec.proposedSolution, memory.meetingStarted]);
+  const controlsLocked = phase !== 'office' || pcOpen || phoneOpen || androidOpen || handbookOpen || notesPanelOpen || finalizeConfirmOpen;
   const isOnPhoneCall = activePhoneTarget !== null;
 
   const collectedWordsCount = useMemo(() => {
@@ -1073,6 +1083,7 @@ export default function App() {
     >
       {/* 100% Full-Viewport 3D Office Canvas (Visible behind semi-transparent start screen too!) */}
       <OfficeViewport
+        board={board}
         preview={phase === 'select'}
         role={memory.role}
         cameraPreset={cameraPreset}
