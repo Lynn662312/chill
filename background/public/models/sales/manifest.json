@@ -1,0 +1,26 @@
+{
+  "product_samples": {
+    "source": "tools/blender/sales_props.py",
+    "file": "models/sales/product_samples.glb",
+    "tris": 9148,
+    "bytes": 391180
+  },
+  "deal_bell": {
+    "source": "tools/blender/sales_props.py",
+    "file": "models/sales/deal_bell.glb",
+    "tris": 6804,
+    "bytes": 239384
+  },
+  "contract_folder": {
+    "source": "tools/blender/sales_props.py",
+    "file": "models/sales/contract_folder.glb",
+    "tris": 3076,
+    "bytes": 161036
+  },
+  "brochure_stand": {
+    "source": "tools/blender/sales_props.py",
+    "file": "models/sales/brochure_stand.glb",
+    "tris": 13616,
+    "bytes": 561152
+  }
+}

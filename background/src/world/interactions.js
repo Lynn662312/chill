@@ -124,6 +124,16 @@ export class InteractionManager {
   get(id) { const i = this.items.get(id); return i ? this.#public(i) : null; }
   list() { return [...this.items.values()].map(i => this.#public(i)); }
 
+  /** Change label / prompt / radius / priority / data of an existing hotspot. */
+  update(id, patch = {}) {
+    const i = this.items.get(id);
+    if (!i) return null;
+    for (const k of ['label', 'prompt', 'radius', 'priority', 'data']) if (patch[k] !== undefined) i[k] = patch[k];
+    if (patch.label !== undefined && patch.prompt === undefined) i.prompt = `${VERBS[i.type] || 'Interact with'} ${patch.label}`;
+    if (this.focused === i) this.emit('focus', this.#public(i));
+    return this.#public(i);
+  }
+
   setEnabled(id, enabled) {
     const i = this.items.get(id);
     if (i) i.enabled = enabled;
@@ -187,7 +197,7 @@ export class InteractionManager {
       const d = this.distanceTo(item, playerPos);
       // markers
       const m = item.marker;
-      const show = item.enabled && this.markerMode !== 'none' && (this.markerMode === 'all' || d < 9) && item.state !== 'hidden';
+      const show = item.enabled && this.markerMode !== 'none' && (this.markerMode === 'all' || d < 9 || item.state === 'active') && item.state !== 'hidden';
       m.visible = show;
       if (show) {
         const base = this.worldPosition(item, _v);
@@ -196,7 +206,8 @@ export class InteractionManager {
         if (item.follow) m.position.y = 2.35;
         m.rotation.y = reducedMotion ? 0 : time * 1.2;
         const focused = item === best;
-        m.scale.setScalar(focused ? 1.6 : item.state === 'active' ? 1.35 : 1);
+        // 'active' = the current goal: visible from anywhere, larger and pulsing.
+        m.scale.setScalar(focused ? 1.6 : item.state === 'active' ? 2.1 + (reducedMotion ? 0 : Math.sin(time * 4) * 0.25) : 1);
         m.material.opacity = item.state === 'done' ? 0.35 : 0.9;
       }
     }

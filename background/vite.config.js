@@ -13,6 +13,7 @@ export default defineConfig({
       input: {
         main: resolve(import.meta.dirname, 'index.html'),
         assetViewer: resolve(import.meta.dirname, 'asset-viewer.html'),
+        sales: resolve(import.meta.dirname, 'sales.html'),
       },
     },
   },

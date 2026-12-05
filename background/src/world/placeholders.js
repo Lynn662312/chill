@@ -127,11 +127,11 @@ export function createPlaceholderFactory(M, layout) {
       const notes = ['#f6d36b', '#9fd3c7', '#f2a8a0', '#b9c8f0'];
       for (let col = 0; col < 3; col++) {
         for (let i = 0; i < 4 - col; i++) {
-          const n = B(g, M.solid(notes[(col + i) % 4], 0.9), [0.24, 0.2, 0.005], [-1.0 + col * 1.0 + (i % 2) * 0.3 - 0.15, 1.6 - Math.floor(i / 2) * 0.27, 0.026]);
+          const n = B(g, M.solid(notes[(col + i) % 4], 0.9), [0.24, 0.2, 0.005], [-1.0 + col * 1.0 + (i % 2) * 0.3 - 0.15, 1.6 - Math.floor(i / 2) * 0.27, 0.026], 'note');
           n.castShadow = false;
         }
       }
-      for (const x of [-0.5, 0.5]) B(g, M.charcoal, [0.004, 1.1, 0.004], [x, 1.35, 0.024]);
+      for (const x of [-0.5, 0.5]) B(g, M.charcoal, [0.004, 1.1, 0.004], [x, 1.35, 0.024], 'divider');
       B(g, M.frameLight, [1.0, 0.03, 0.08], [0.6, 0.68, 0.05]); // marker tray
     },
 

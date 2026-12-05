@@ -196,6 +196,24 @@ export function createOfficeEnvironment(container, options = {}) {
     return object;
   }
 
+  async function addObject(def) {
+    if (objects.has(def.id)) throw new Error(`Duplicate object id "${def.id}"`);
+    if (def.asset) await library.preload([def.asset]);
+    const obj = placeObject(def);
+    renderer.shadowMap.needsUpdate = true;
+    return obj;
+  }
+
+  function removeObject(id) {
+    const entry = objects.get(id);
+    if (!entry) return;
+    furniture.remove(entry.object);
+    if (entry.collider) collision.remove(entry.collider);
+    for (const it of entry.def.interactions || []) interactions.remove(it.id);
+    objects.delete(id);
+    renderer.shadowMap.needsUpdate = true;
+  }
+
   function addNpc(def, index) {
     const npc = npcs.add(def, index);
     collision.addFootprint({ x: def.position[0], z: def.position[2], size: [0.5, 0.5], id: 'npc:' + def.id });
@@ -273,7 +291,7 @@ export function createOfficeEnvironment(container, options = {}) {
     player.update(dt, t, reducedMotion);
     facing.set(Math.sin(player.root.rotation.y), 0, Math.cos(player.root.rotation.y));
     interactions.update(player.root.position, t, { reducedMotion, facing });
-    npcs.update(t, reducedMotion);
+    npcs.update(t, reducedMotion, dt);
     if (pointerDirty && lastPointerEvent) {
       pointerDirty = false;
       setPointer(lastPointerEvent);
@@ -316,6 +334,8 @@ export function createOfficeEnvironment(container, options = {}) {
     addInteraction(def) { return interactions.add(def); },
     removeInteraction(id) { interactions.remove(id); },
     setInteractionEnabled(id, enabled) { interactions.setEnabled(id, enabled); },
+    /** Relabel a hotspot for your module: { label?, prompt?, radius?, priority?, data? }. */
+    updateInteraction(id, patch) { return interactions.update(id, patch); },
     /** Marker look: 'default' | 'active' | 'done' | 'hidden'. */
     setInteractionState(id, state) { interactions.setState(id, state); },
     triggerInteraction(id) { return interactions.trigger(id, 'api'); },
@@ -367,6 +387,31 @@ export function createOfficeEnvironment(container, options = {}) {
     addNpc(def) { const n = addNpc(def, npcs.npcs.size); renderer.shadowMap.needsUpdate = true; return n.root; },
     removeNpc(id) { npcs.remove(id); collision.removeById('npc:' + id); for (const i of interactions.list()) if (i.data?.npcId === id) interactions.remove(i.id); },
     getNpc(id) { return npcs.get(id)?.root || null; },
+    /** Rename an NPC's name tag: { name?, role? }. */
+    setNpcInfo(id, info) { npcs.setInfo(id, info); const it = interactions.list().find(i => i.data?.npcId === id); if (it && info.name) interactions.update(it.id, { label: info.name }); },
+    /** Walk an NPC through [[x,z], ...] waypoints. Resolves true when it arrives. */
+    async moveNpc(id, path, opts) {
+      collision.removeById('npc:' + id);
+      const arrived = await npcs.walk(id, path, opts);
+      const p = npcs.get(id)?.root.position;
+      if (p) collision.addFootprint({ x: p.x, z: p.z, size: [0.5, 0.5], id: 'npc:' + id });
+      return arrived;
+    },
+    /** Put an NPC at [x, z] instantly (e.g. when restoring a saved game). */
+    placeNpc(id, [x, z], rotationY) {
+      const npc = npcs.get(id);
+      if (!npc) return false;
+      npc.walk?.resolve(false); npc.walk = null;
+      npc.root.position.set(x, 0, z);
+      if (rotationY !== undefined) npc.root.rotation.y = rotationY * DEG;
+      collision.removeById('npc:' + id);
+      collision.addFootprint({ x, z, size: [0.5, 0.5], id: 'npc:' + id });
+      renderer.shadowMap.needsUpdate = true;
+      return true;
+    },
+    /** Place a prop at runtime: { id, asset, position, rotationY?, interactions? }. Loads its GLB if needed. */
+    addObject(def) { return addObject(def); },
+    removeObject(id) { removeObject(id); },
     /** Swap an NPC's placeholder body for a real character (feet at y=0, facing +Z). */
     setNpcModel(id, object3D) { npcs.setModel(id, object3D); renderer.shadowMap.needsUpdate = true; },
     getObject(id) { return objects.get(id)?.object || null; },
@@ -382,6 +427,8 @@ export function createOfficeEnvironment(container, options = {}) {
       return true;
     },
     getAssetReport() { return library.getReport(); },
+    /** Register (or override) an asset entry before addObject() uses it. */
+    registerAsset(id, entry) { registry[id] = { ...(registry[id] || {}), ...entry }; library.report.delete(id); library.templates.delete(id); },
     /** Re-render static shadows after moving furniture or swapping models. */
     refreshShadows() { renderer.shadowMap.needsUpdate = true; },
     getStats() { const i = renderer.info; return { drawCalls: i.render.calls, triangles: i.render.triangles, geometries: i.memory.geometries, textures: i.memory.textures, pixelRatio: dpr, quality }; },

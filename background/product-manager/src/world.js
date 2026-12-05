@@ -13,8 +13,8 @@ export function createWorld(host, { onSelect = () => {}, onNear = () => {}, onFa
   const listen = (target, name, callback, options = {}) => target.addEventListener(name, callback, { ...options, signal: events.signal });
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#e7eae3');
-  scene.fog = new THREE.Fog('#e7eae3', 32, 75);
+  scene.background = new THREE.Color('#dce7e3');
+  scene.fog = new THREE.Fog('#dce7e3', 32, 75);
   const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 100);
   const home = new THREE.Vector3(20, 23, 26);
   camera.position.copy(home);
@@ -25,7 +25,7 @@ export function createWorld(host, { onSelect = () => {}, onNear = () => {}, onFa
   renderer.shadowMap.autoUpdate = false;renderer.shadowMap.needsUpdate = true;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.2;
+  renderer.toneMappingExposure = 1.05;
   host.prepend(renderer.domElement);
   renderer.domElement.setAttribute('aria-label', 'BeliFlow immersive office. WASD to move, drag to look. Keys 1, 2, 3 change camera.');
   renderer.domElement.tabIndex = 0;
@@ -37,13 +37,14 @@ export function createWorld(host, { onSelect = () => {}, onNear = () => {}, onFa
   controls.maxPolarAngle = Math.PI / 2.4;
   controls.minPolarAngle = 0.25;
   controls.enablePan = false;
-  const ambient = new THREE.HemisphereLight('#fff9e6', '#728a85', 2.6);
+  const ambient = new THREE.HemisphereLight('#fff9ef', '#9b9b89', 2.1);
   scene.add(ambient);
   const sun = new THREE.DirectionalLight('#fff0d8', 4);
-  sun.position.set(-8, 18, 8); sun.castShadow = true;
+  sun.position.set(-7, 14, -4); sun.castShadow = true;
   Object.assign(sun.shadow.camera, { left: -18, right: 18, top: 15, bottom: -15, near: 1, far: 60 });
   sun.shadow.mapSize.set(2048, 2048); sun.shadow.normalBias = 0.04;
   scene.add(sun);
+  const fill=new THREE.AmbientLight('#fff0dd',0.45);scene.add(fill);
   const mats = new Map();
   function material(color) { if (!mats.has(color)) mats.set(color, new THREE.MeshStandardMaterial({ color, roughness: 0.8 })); return mats.get(color); }
   const colliders = [];
@@ -66,57 +67,49 @@ export function createWorld(host, { onSelect = () => {}, onNear = () => {}, onFa
   }
   // Open-front architectural cutaway: warm timber, acoustic carpet and glazed meeting room.
   box(19,0.45,14,'#c3c9bc',0,-0.32,0);
-  box(18.5,0.08,13.5,'#e4ddca',0,-0.05,0);
-  for(let x=-9;x<9;x+=0.6) box(0.012,0.006,13.5,'#cbc4b2',x,0,0);
-  box(18.5,3.5,0.18,'#f0efe4',0,1.7,-6.75);
+  // Seeded wood texture: variation within a single draw call, not dozens of floor strips.
+  const woodCanvas=document.createElement('canvas');woodCanvas.width=1024;woodCanvas.height=1024;
+  const wood=woodCanvas.getContext('2d');let seed=71;const random=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;};
+  wood.fillStyle='#c5ae8c';wood.fillRect(0,0,1024,1024);
+  for(let x=0;x<1024;x+=64){for(let y=-256;y<1024;y+=256){const offset=(x/64%2)*128;const light=68+random()*8;wood.fillStyle=`hsl(34 27% ${light}%)`;wood.fillRect(x+1,y+offset+1,62,254);for(let n=0;n<65;n++){wood.strokeStyle=`rgba(97,72,44,${random()*0.09})`;wood.beginPath();const gx=x+random()*64;wood.moveTo(gx,y+offset);wood.bezierCurveTo(gx+5,y+80+offset,gx-3,y+170+offset,gx,y+256+offset);wood.stroke();}}}
+  const woodTexture=new THREE.CanvasTexture(woodCanvas);woodTexture.colorSpace=THREE.SRGBColorSpace;woodTexture.wrapS=woodTexture.wrapT=THREE.RepeatWrapping;woodTexture.repeat.set(2,1.5);woodTexture.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
+  const flooring=box(18.5,0.08,13.5,'#e4ddca',0,-0.05,0);flooring.material=new THREE.MeshStandardMaterial({map:woodTexture,roughness:0.78});
+  box(18.5,0.75,0.18,'#eeeadd',0,0.35,-6.75);
+  box(18.5,0.35,0.18,'#eeeadd',0,3.35,-6.75);
   box(0.18,3.5,13.5,'#ecece2',-9.25,1.7,0);
   box(18.5,0.15,0.25,'#aaa99a',0,0.08,-6.6);
-  // Window frames and a stylized Kuala Lumpur skyline.
-  for(let i=0;i<5;i++) {
-    box(2.6,2.3,0.07,'#afcccb',-7.5+i*3.7,2.0,-6.64);
-    box(0.07,2.45,0.12,'#fbfcf3',-7.5+i*3.7,2,-6.54);
-    box(2.7,0.07,0.12,'#fbfcf3',-7.5+i*3.7,1.3,-6.54);
+  // Glazed windows reveal the supplied building across a planted courtyard.
+  const windowMaterial=new THREE.MeshPhysicalMaterial({color:'#bedad7',roughness:0.08,transparent:true,opacity:0.12,depthWrite:false,side:THREE.DoubleSide});
+  for(let i=0;i<6;i++){
+    const x=-9.15+i*3.05;box(0.09,2.6,0.16,'#dadfd4',x,1.95,-6.7);
+    const window=new THREE.Mesh(new THREE.PlaneGeometry(2.96,2.48),windowMaterial);window.position.set(x+1.52,1.95,-6.7);scene.add(window);
   }
-  for(let i=0;i<22;i++) {
-    const height=1.8+((i*13)%9)*0.3;
-    box(0.8,height,0.7,'#bbc9c5',-14+i*1.3,height/2-0.1,-10-(i%3));
-  }
-  for(const x of [1.8,2.7]) { box(0.5,4.8,0.6,'#9fb6b4',x,2.2,-10); cylinder(0,0.18,0.8,'#9fb6b4',x,5,-10); }
-  box(1.0,0.15,0.3,'#9fb6b4',2.25,3,-10);
-  label('BELIFLOW',-5,3.0,-6.48,3,'#f0efe4');
-  label('MAKE EVERY ORDER FEEL CERTAIN',3.7,3.0,-6.48,5,'#f0efe4');
-  box(6.4,0.035,4.4,'#c5d1c3',-5.2,0.02,-3.7);
-  box(5.8,0.035,4.0,'#d1c8d9',-5.5,0.02,3);
-  box(5.2,0.035,4.0,'#c9d8d5',4.8,0.02,3);
+  box(18.5,0.09,0.36,'#d2ccba',0,0.74,-6.6);
+  const courtyard=box(35,0.18,21,'#b8c2ad',-1,-0.6,-17.5);courtyard.castShadow=false;
+  box(28,0.03,1.8,'#dedccf',-1,-0.49,-8.7);
+  for(let i=0;i<7;i++){const shrub=new THREE.Mesh(new THREE.SphereGeometry(0.8,10,8),material(i%2?'#8b9f79':'#9eac8b'));shrub.scale.set(1.4,0.6,0.7);shrub.position.set(-11+i*3.5,0,-9.8);scene.add(shrub);}
+  label('B E L I F L O W',-9.12,2.25,0,2.6,'#ecece2').rotation.y=Math.PI/2;
+  label('PRODUCT STUDIO',4.9,3.36,-6.59,3.3,'#eeeadd');
+  box(6.4,0.035,4.4,'#b7c4b4',-5.2,0.02,-3.7);
+  box(5.8,0.035,4.0,'#cec9bb',-5.5,0.02,3);
+  box(5.2,0.035,4.0,'#c0cdc5',4.8,0.02,3);
   const glass = new THREE.MeshPhysicalMaterial({color:'#cee2dc',transparent:true,opacity:0.17,roughness:0.1,depthWrite:false});
   const pane=new THREE.Mesh(new THREE.BoxGeometry(0.05,2.7,4.4),glass); pane.position.set(-1.9,1.4,-4.2);scene.add(pane);
   for(const z of [-6.35,-2.05]) box(0.08,2.9,0.08,'#70827b',-1.9,1.45,z);
   solid(-1.9,-4.2,0.08,4.4,2.9);
-  function table(x,z,w=2.8,d=1.3) {
-    box(w,0.15,d,'#c49d73',x,1.0,z);
-    for(const dx of [-w/2+0.15,w/2-0.15]) for(const dz of [-d/2+0.15,d/2-0.15]) box(0.09,0.95,0.09,'#4b5d54',x+dx,0.48,z+dz);
-    solid(x,z,w,d);
-  }
-  table(-5.2,-3.8,3.6,1.6);
-
-  box(0.65,0.025,0.45,'#f7f4e6',-5.3,1.09,-3.5);
-  box(0.65,0.42,0.03,'#586c62',-5.3,1.3,-3.8);
-
-  table(5,3,3.2,1.6);
-  for(let i=0;i<4;i++) box(0.38,0.015,0.3,['#e8bb6e','#b2c9c1','#f2e7c9','#c2afd4'][i],4.1+i*0.55,1.09,3);
   // Sprint whiteboard and authored sticky notes.
   box(4.2,2.25,0.14,'#87988d',5,1.9,-5.6);box(4,2.05,0.06,'#faf9ed',5,1.9,-5.5);
-  const sprintTitle=label('THIS SPRINT  /  NEXT  /  LATER',5,2.6,-5.45,3.7,'#faf9ed');
+  label('THIS SPRINT  /  NEXT  /  LATER',5,2.6,-5.45,3.7,'#faf9ed');
 
   for(let i=0;i<9;i++) box(0.65,0.42,0.02,['#edc479','#bed0bd','#d0c3dc'][i%3],3.7+(i%3)*1.25,2.1-Math.floor(i/3)*0.52,-5.44);
   solid(5,-5.6,4.2,0.15,3.1);
-  box(2.4,0.45,0.95,'#997eab',-6,0.6,3.6);box(2.4,0.8,0.2,'#997eab',-6,1,4.0);
-  box(0.24,0.6,1.0,'#8c729d',-7.2,0.8,3.6);box(0.24,0.6,1.0,'#8c729d',-4.8,0.8,3.6);solid(-6,3.6,2.6,1.1);
-  table(-5.8,2.1,1.6,0.8);box(0.65,0.03,0.4,'#eee8d7',-5.8,1.1,2.1);
+  box(2.4,0.45,0.95,'#8d9a88',-6,0.6,3.6);box(2.4,0.8,0.2,'#8d9a88',-6,1,4.0);
+  box(0.24,0.6,1.0,'#77866f',-7.2,0.8,3.6);box(0.24,0.6,1.0,'#77866f',-4.8,0.8,3.6);solid(-6,3.6,2.6,1.1);
+  box(1.45,0.12,0.7,'#c49d73',-5.8,0.48,2.1);for(const x of [-6.35,-5.25])box(0.07,0.45,0.55,'#4b5d54',x,0.22,2.1);solid(-5.8,2.1,1.45,0.7,0.55);box(0.4,0.03,0.3,'#eee8d7',-5.8,0.56,2.1);
   // Coffee counter, storage, desk lamps, notebooks and greenery give the office a lived-in scale.
   box(1.6,1.05,0.7,'#82958a',-8.4,-0.0+0.55,-0.2);box(1.7,0.1,0.8,'#e7dfce',-8.4,1.12,-0.2);
   box(0.5,0.5,0.4,'#384d45',-8.4,1.42,-0.2);solid(-8.4,-0.2,1.7,0.8);
-  for(const [x,z] of [[-4.3,-3.8],[0.65,0.2],[4.5,3],[-8,0]]) cylinder(0.09,0.07,0.19,'#f4eee0',x,1.2,z);
+  for(const [x,z] of [[-8,0]]) cylinder(0.09,0.07,0.19,'#f4eee0',x,1.2,z);
   function plant(x,z,size=1) {
     cylinder(0.3*size,0.22*size,0.5*size,'#d9c5a8',x,0.25*size,z);
     cylinder(0.035,0.04,1.2*size,'#667952',x,0.9*size,z);
@@ -131,8 +124,8 @@ export function createWorld(host, { onSelect = () => {}, onNear = () => {}, onFa
   const enclosure = new THREE.Group();scene.add(enclosure);
   box(0.18,3.5,13.5,'#e4e8dd',9.25,1.7,0,enclosure);
   box(18.5,3.5,0.18,'#e7eade',0,1.7,6.75,enclosure);
-  box(18.5,0.15,13.5,'#f2f2e8',0,3.65,0,enclosure);
-  for(const x of [-5,0,5])box(2.5,0.04,0.16,'#fff9d8',x,3.54,-0.5,enclosure);
+  const ceiling=box(18.5,0.15,13.5,'#eeece2',0,3.65,0,enclosure);ceiling.castShadow=false;ceiling.material=new THREE.MeshStandardMaterial({color:'#eeece2',roughness:1,emissive:'#e4dfcf',emissiveIntensity:0.25});
+  for(const x of [-5,0,5]){const lamp=box(2.5,0.04,0.16,'#fff9d8',x,3.54,-0.5,enclosure);lamp.material=new THREE.MeshBasicMaterial({color:'#fff8d9'});lamp.castShadow=false;}
   box(1.65,2.65,0.04,'#72877c',0,1.32,6.63,enclosure);
   box(1.4,1.8,0.03,'#bdcfca',0,1.66,6.6,enclosure);
   box(0.06,0.32,0.06,'#d8c995',0.56,1.1,6.55,enclosure);
@@ -178,10 +171,10 @@ export function createWorld(host, { onSelect = () => {}, onNear = () => {}, onFa
   for(const asset of assetFiles){
     assetStatus[asset.id]='loading';onAssetStatus(asset.id,'loading');
     loader.load(new URL(`models/workplace/${asset.id}.glb`,document.baseURI).href,gltf=>{
-      if(asset.id==='hi3d-2026-12-05'){const p=place(gltf.scene,-0.5,0.4,2.8);solid(-0.5,0.4,p.width,p.depth);}
-      if(asset.id==='hi3d-2026-12-05-1'){const p=place(gltf.scene,3.3,-3.5,6.1,Math.PI/2);solid(3.3,-3.5,p.width,p.depth);}
-      if(asset.id==='hi3d-2026-12-05-3'){const p=place(gltf.scene,3.5,-0.2,2.6);solid(3.5,-0.2,p.width,p.depth);}
-      if(asset.id==='hi3d-2026-12-05-4')for(const [x,z,a] of [[-6.3,-2.4,Math.PI],[-4.7,-2.4,Math.PI],[-6.3,-5.2,0],[-4.7,-5.2,0],[4,4.5,Math.PI],[5.5,4.5,Math.PI],[5.5,1.5,0]]){const p=place(gltf.scene,x,z,0.76,a);solid(x,z,p.width,p.depth);}
+      if(asset.role==='desk')for(const [x,z,width] of [[-0.7,0,2.5],[1,-3.7,2.05],[3.6,-3.7,2.05],[6.2,-3.7,2.05]]){const p=place(gltf.scene,x,z,width);solid(x,z,p.width,p.depth,1.55);}
+      if(asset.role==='conference')for(const [x,z,width] of [[-5.2,-3.7,4.25],[5,3,3.45]]){const p=place(gltf.scene,x,z,width);solid(x,z,p.width,p.depth,1.4);}
+      if(asset.role==='chair')for(const [x,z] of [[-0.7,1.35],[1,-2.45],[3.6,-2.45],[6.2,-2.45]]){const p=place(gltf.scene,x,z,0.65,Math.PI);solid(x,z,p.width,p.depth,1.15);}
+      if(asset.role==='building'){const p=place(gltf.scene,-4,-19,16,Math.PI/2);p.root.position.y=-0.42;p.root.traverse(o=>{if(o.isMesh)o.castShadow=false;});}
       if(disposed)return;const safe=findFreePoint(avatar.position,colliders);avatar.position.x=safe.x;avatar.position.z=safe.z;renderer.shadowMap.needsUpdate=true;assetStatus[asset.id]='loaded';onAssetStatus(asset.id,'loaded');
     },undefined,error=>{assetStatus[asset.id]='error';onAssetStatus(asset.id,'error');console.warn('Could not load supplied asset',asset.source,error);});
   }
@@ -203,7 +196,7 @@ export function createWorld(host, { onSelect = () => {}, onNear = () => {}, onFa
   function setMode(next){
     if(!CAMERA_MODES.includes(next)||disposed)return;
     unlock();clearInput();mode=next;controls.enabled=mode==='bird'&&!paused;
-    enclosure.visible=mode!=='bird';body.visible=mode!=='first';
+    enclosure.visible=mode!=='bird';body.visible=mode!=='first';renderer.shadowMap.needsUpdate=true;
     camera.fov=mode==='bird'?38:70;camera.updateProjectionMatrix();
     if(mode==='bird'){camera.position.copy(home);controls.target.set(0,0,0);controls.update();}
     updateCamera();onMode(mode);
@@ -303,12 +296,12 @@ export function createWorld(host, { onSelect = () => {}, onNear = () => {}, onFa
     },
     select(id){selected=id;},
     inspect(){inspect();},
-    setLight(value){const evening=value==='evening';sun.color.set(evening?'#ffcca0':'#fff0d8');sun.intensity=evening?1.7:4;renderer.shadowMap.needsUpdate=true;ambient.intensity=evening?1.3:2.6;scene.background.set(evening?'#9fb3b4':'#e7eae3');scene.fog.color.copy(scene.background);},
+    setLight(value){const evening=value==='evening';sun.color.set(evening?'#ffcca0':'#fff0d8');fill.intensity=evening?0.32:0.45;sun.intensity=evening?1.7:4;renderer.shadowMap.needsUpdate=true;ambient.intensity=evening?1.1:2.1;scene.background.set(evening?'#9fb3b4':'#dce7e3');scene.fog.color.copy(scene.background);},
     setLabels(value){labels=value;},
     setTouchInput(x,z){touchInput.x=x;touchInput.z=z;},
     lockPointer(){if(mode==='bird'||paused)return false;renderer.domElement.focus();const request=renderer.domElement.requestPointerLock?.();request?.catch(()=>onLock(false));return true;},
     setVisible(value){renderer.setAnimationLoop(value?animate:null);},
-    getSnapshot(){return {mode,paused,assets:{...assetStatus},position:{x:avatar.position.x,z:avatar.position.z},camera:camera.position.toArray(),yaw,pitch,avatarVisible:body.visible,selected,locked:document.pointerLockElement===renderer.domElement,location:nearest?.id||null};},
+    getSnapshot(){return {modelSources:assetFiles.map(a=>a.source),mode,paused,assets:{...assetStatus},position:{x:avatar.position.x,z:avatar.position.z},camera:camera.position.toArray(),yaw,pitch,avatarVisible:body.visible,selected,locked:document.pointerLockElement===renderer.domElement,location:nearest?.id||null};},
     dispose(){disposed=true;unlock();events.abort();renderer.setAnimationLoop(null);resize.disconnect();controls.dispose();markers.forEach(m=>m.button.remove());scene.traverse(o=>{o.geometry?.dispose();});mats.forEach(m=>m.dispose());renderer.dispose();renderer.domElement.remove();},
   };
 }

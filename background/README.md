@@ -4,7 +4,7 @@ The interactive office that every career module runs inside: a modern Kuala Lump
 
 **It contains no career logic.** It only reports *"the player used hotspot X"*. Your module decides what that means, for example opening a dialogue, a task or a document.
 
-[Layout](#layout) · [Run it](#run-it) · [Integrate](#integrate-into-the-app) · [Interaction ids](#interaction-ids) · [API](#api) · [Assets](#assets) · [Editing the layout](#editing-the-layout)
+[Layout](#layout) · [Run it](#run-it) · [Sales module](#sales-module) · [Integrate](#integrate-into-the-app) · [Interaction ids](#interaction-ids) · [API](#api) · [Assets](#assets) · [Editing the layout](#editing-the-layout)
 
 ---
 
@@ -22,7 +22,8 @@ npm run dev          # → http://127.0.0.1:5180  (office + integration panel)
 | `/?placeholders` | The same office with every GLB replaced by its procedural placeholder (fallback test) |
 | `/?debug` | Shows collision boxes and interaction radii (also toggled with the <kbd>`</kbd> key) |
 | `/?spawn=desk&quality=low` | Pick a spawn (`entrance`, `reception`, `desk`, `meetingRoom`, `managerOffice`, `planning`) and a quality level |
-| `/asset-viewer.html` | Renders every optimized Hi3D model from four angles, to identify it and check its orientation |
+| `/sales.html` | **Sales module**, “The Kopi Kita Deal”, a playable career mission built on this office (add `?fresh` to start over) |
+| `/asset-viewer.html` | Renders every optimized Hi3D model from four angles, to identify it and check its orientation. `?manifest=models/sales/manifest.json` shows the Blender sales props |
 
 Requires Node 20+ (tested with Node 24).
 
@@ -42,6 +43,18 @@ Requires Node 20+ (tested with Node 24).
 Walls between the camera and the player drop to a low stub automatically, so the view is never blocked.
 
 ---
+
+## Sales module
+
+[modules/sales/](modules/sales/) is the first career module. It shows how a module uses the environment: the office files stay unchanged and the module talks to it only through the API below.
+
+- **Play:** `npm run dev`, then open http://127.0.0.1:5180/sales.html (10–12 minutes, saves automatically).
+- **Design doc:** [modules/sales/DESIGN.md](modules/sales/DESIGN.md) covers the core loop and beats, the rubric, and how each of Nielsen's heuristics and Norman's principles maps to a feature.
+- **Content:** [modules/sales/scenario.js](modules/sales/scenario.js) holds all text, choices, prices and rules as data.
+- **Rules and score:** [modules/sales/engine.js](modules/sales/engine.js) is a pure, event-sourced, unit-tested reducer.
+- **3D props:** [tools/blender/sales_props.py](tools/blender/sales_props.py) builds the deal bell, brochure stand, coffee samples and contract folder in Blender, saved to `public/models/sales/`.
+
+To add another career, copy this pattern: cast the NPCs with `setNpcInfo`, rename hotspots with `updateInteraction`, add props with `registerAsset` + `addObject`, and route the `interact` event by mission stage.
 
 ## Integrate into the app
 
@@ -142,13 +155,17 @@ office.addInteraction({ id: 'sales-whiteboard', type: 'planning-board', label: '
 | `listInteractions()` / `getInteraction(id)` | Read the hotspots |
 | `addInteraction(def)` / `removeInteraction(id)` | Add or remove hotspots at runtime |
 | `setInteractionEnabled(id, bool)` | Hide or disable a hotspot (for example, before the mission unlocks it) |
-| `setInteractionState(id, 'default'｜'active'｜'done'｜'hidden')` | Marker emphasis, for objectives |
+| `setInteractionState(id, 'default'｜'active'｜'done'｜'hidden')` | Marker emphasis, for objectives. An `active` marker is larger, pulses, and can be seen from anywhere |
+| `updateInteraction(id, { label, prompt, radius, priority, data })` | Rename a hotspot for your module (e.g. “Computer” → “CRM”) |
 | `triggerInteraction(id)` | Fire a hotspot from code (for 2D task-list fallbacks) |
-| `walkTo(id｜[x,z], { interact })` | Walk the player to a hotspot, optionally using it on arrival |
+| `walkTo(id｜[x,z], { interact })` | Walk the player to a hotspot (A* pathfinding around furniture and walls), optionally using it on arrival |
 | `teleport(spawnName｜[x,z], rotY?)` / `resetPlayer()` | Move the player |
 | `setInputEnabled(bool)` | Freeze movement and interaction while your UI is open |
 | `setCameraMode('follow'｜'overview')` | Switch cameras |
 | `setNpcModel(id, object3D)` / `addNpc(def)` / `removeNpc(id)` / `getNpc(id)` | Swap in the character team's models (feet at y = 0, facing +Z) |
+| `setNpcInfo(id, { name, role })` | Recast an NPC (name tag and hotspot label) |
+| `moveNpc(id, [[x,z], …], { speed, rotationY })` / `placeNpc(id, [x,z], rotY?)` | Walk an NPC along waypoints (returns a Promise) or place it instantly |
+| `registerAsset(id, entry)` / `addObject({ id, asset, position, rotationY, interactions })` / `removeObject(id)` | Add a module's own props at runtime, with the same GLB-or-placeholder fallback |
 | `setPlayerModel(object3D)` | Replace the player avatar |
 | `setSurface(objectId, 'screen'｜'board', canvas｜img｜texture)` | Show your content on the presentation screen or planning board, e.g. `setSurface('presentation-screen', 'screen', myCanvas)` |
 | `getObject(objectId)` | The placed `THREE.Object3D` (ids from `layout.js`) |
@@ -217,9 +234,10 @@ Everything spatial is data in [`src/config/layout.js`](src/config/layout.js): ro
 ## Tests
 
 ```bash
-npm test                 # config validation + collision unit tests (Node)
+npm test                 # config, collision/pathfinding and sales engine unit tests (Node)
 npm run dev              # then, in a second terminal:
 npm run test:browser     # 18 end-to-end checks in headless Chromium
+npm run test:sales       # full sales mission playthrough through the real UI (add -- --shots)
 ```
 
 The browser test covers: GLBs load, all 10 interaction types exist, WASD movement, wall, desk and glass collision, door passage, E key, Tab cycling, click-to-walk-and-interact, `walkTo`, input lock, reset, runtime hotspots, placeholder fallback, the triangle and draw-call budget, and no page errors.
@@ -240,11 +258,14 @@ background/
   public/models/optimized/  optimized GLBs + manifest.json
   tools/                    optimize-assets, asset viewer, screenshots, smoke test
   tests/                    node unit tests
+  sales.html, modules/sales/  sales career module (scenario, engine, world, UI, DESIGN.md)
+  public/models/sales/      Blender-made sales props + manifest.json
+  tools/blender/            Blender scripts that generate module props
 ```
 
 ## Known limitations
 
-- Click-to-move walks in a straight line and stops at obstacles; there is no pathfinding.
+- Click-to-move uses grid A* on the 2D collision boxes. NPC walks use hand-placed waypoints.
 - The Hi3D workstation has a small crumpled-grey artefact at one end, and the decimated desk row looks rough up close. Both are fine at normal camera distance; regenerate them in Hi3D for hero shots.
 - `Hi3D-2026-12-05 (3).glb` stays disabled until it is regenerated without the floating shards.
 - NPCs and the player are placeholder figures until the character team supplies models (`setNpcModel` / `setPlayerModel`).

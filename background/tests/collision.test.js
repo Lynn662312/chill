@@ -42,3 +42,22 @@ test('nearestFree escapes from inside an obstacle', () => {
   const p = w.nearestFree(0, 0, 0.3);
   assert.ok(w.isFree(p.x, p.z, 0.3));
 });
+
+test('findPath routes around a wall instead of through it', async () => {
+  const { CollisionWorld } = await import('../src/world/collision.js');
+  const w = new CollisionWorld({ minX: -5, maxX: 5, minZ: -5, maxZ: 5 });
+  w.addBox(-0.1, 0.1, -5, 3); // wall with a gap at the top (z > 3)
+  const path = w.findPath(-2, 0, 2, 0, 0.3);
+  assert.ok(path && path.length >= 2, 'expected a multi-point path');
+  let [x, z] = [-2, 0];
+  for (const [px, pz] of path) { assert.ok(w.canWalk(x, z, px, pz, 0.3), `segment blocked at ${px},${pz}`); [x, z] = [px, pz]; }
+  assert.deepEqual(path.at(-1).map(v => Math.round(v * 10) / 10), [2, 0]);
+  assert.equal(w.findPath(-2, 0, -1, 0, 0.3).length, 1, 'direct line when clear');
+});
+
+test('findPath returns null when the goal is sealed off', async () => {
+  const { CollisionWorld } = await import('../src/world/collision.js');
+  const w = new CollisionWorld({ minX: -5, maxX: 5, minZ: -5, maxZ: 5 });
+  w.addBox(-0.1, 0.1, -5, 5);
+  assert.equal(w.findPath(-2, 0, 2, 0, 0.3), null);
+});

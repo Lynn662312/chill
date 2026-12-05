@@ -114,15 +114,62 @@ export class NpcManager {
     return npc;
   }
 
+  /** Change the name tag text (e.g. a career module casting "Manager" as "Puan Aisyah"). */
+  setInfo(id, { name, role } = {}) {
+    const npc = this.npcs.get(id);
+    if (!npc) throw new Error(`Unknown NPC "${id}"`);
+    if (name !== undefined) npc.def.name = name;
+    if (role !== undefined) npc.def.role = role;
+    if (npc.tag) {
+      npc.root.remove(npc.tag);
+      npc.tag.material.map.dispose(); npc.tag.material.dispose();
+      npc.tag = nameTag(npc.def.name || id, npc.def.role);
+      npc.root.add(npc.tag);
+    }
+  }
+
+  /**
+   * Walk an NPC along [[x, z], ...] waypoints (no pathfinding: give clear
+   * waypoints). Resolves when the last point is reached; optional final
+   * facing in degrees. A new walk replaces any walk in progress.
+   */
+  walk(id, path, { speed = 1.3, rotationY } = {}) {
+    const npc = this.npcs.get(id);
+    if (!npc) return Promise.reject(new Error(`Unknown NPC "${id}"`));
+    npc.walk?.resolve(false);
+    return new Promise(resolve => { npc.walk = { path: path.map(p => [...p]), speed, rotationY, resolve }; });
+  }
+
   remove(id) {
     const npc = this.npcs.get(id);
     if (!npc) return;
+    npc.walk?.resolve(false);
     this.group.remove(npc.root);
     this.npcs.delete(id);
   }
 
-  update(time, reducedMotion) {
-    if (reducedMotion) return;
-    for (const npc of this.npcs.values()) animateFigure(npc.visual, time + npc.phase, 0);
+  update(time, reducedMotion, dt = 0.016) {
+    for (const npc of this.npcs.values()) {
+      let speed = 0;
+      const w = npc.walk;
+      if (w) {
+        const p = npc.root.position;
+        const [tx, tz] = w.path[0];
+        const dx = tx - p.x, dz = tz - p.z, d = Math.hypot(dx, dz);
+        const step = w.speed * dt;
+        if (d <= step) {
+          p.x = tx; p.z = tz; w.path.shift();
+          if (!w.path.length) {
+            if (w.rotationY !== undefined) npc.root.rotation.y = w.rotationY * DEG;
+            npc.walk = null; w.resolve(true);
+          }
+        } else {
+          p.x += (dx / d) * step; p.z += (dz / d) * step;
+          npc.root.rotation.y = Math.atan2(dx, dz);
+          speed = w.speed;
+        }
+      }
+      if (!reducedMotion || speed) animateFigure(npc.visual, time + npc.phase, speed);
+    }
   }
 }

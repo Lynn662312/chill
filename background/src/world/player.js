@@ -123,8 +123,13 @@ export class PlayerController {
     this.snapCamera = true;
   }
 
+  /** Walk to (x, z), routing around furniture and walls. */
   walkTo(x, z, onArrive, stopDistance = 0.15) {
-    this.target = { x, z, onArrive, stopDistance, stuck: 0 };
+    const p = this.root.position;
+    const path = this.collision.findPath?.(p.x, p.z, x, z, this.radius) || [[x, z]];
+    const last = path[path.length - 1];
+    if (Math.hypot(last[0] - x, last[1] - z) > 0.05) path.push([x, z]); // the hotspot itself may sit inside furniture
+    this.target = { x, z, path, onArrive, stopDistance, stuck: 0 };
     this.destMarker.position.set(x, 0.02, z);
     this.destMarker.visible = !onArrive;
   }
@@ -144,8 +149,10 @@ export class PlayerController {
         const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
         move.set(fx * f - fz * r, 0, fz * f + fx * r);
       } else if (this.target) {
-        move.set(this.target.x - this.root.position.x, 0, this.target.z - this.root.position.z);
-        if (move.length() <= this.target.stopDistance) {
+        const t0 = this.target, wp = t0.path?.length > 1 ? t0.path[0] : [t0.x, t0.z];
+        move.set(wp[0] - this.root.position.x, 0, wp[1] - this.root.position.z);
+        if (t0.path?.length > 1 && move.length() <= 0.2) { t0.path.shift(); t0.stuck = 0; }
+        else if (move.length() <= this.target.stopDistance) {
           const t = this.target; this.target = null; this.destMarker.visible = false; move.set(0, 0, 0);
           t.onArrive?.();
         }

@@ -27,12 +27,13 @@ The world fills the viewport. A compact top HUD holds location, camera modes and
 
 | Camera | Key | Behavior |
 |---|---|---|
-| Bird's-eye / ?? | 1 | Office cutaway; drag to orbit, scroll/pinch to zoom, click open floor to move |
-| First-person / ???? | 2 | Eye-level walking; avatar hidden; drag to look or enable optional mouse lock |
-| Third-person / ???? | 3 | Visible original player character, walking animation and a following camera |
+| Bird's-eye / 鸟瞰 | 1 | Office cutaway; drag to orbit, scroll/pinch to zoom, click open floor to move |
+| First-person / 第一视角 | 2 | Eye-level walking; avatar hidden; drag to look or enable optional mouse lock |
+| Third-person / 第三视角 | 3 | Visible original player character, walking animation and a following camera |
 
 - WASD/arrows move relative to the camera; Shift moves faster. Movement is constrained by furniture and room bounds.
-- E inspects a nearby place; M opens the location picker. Choosing a location moves the player to a collision-checked approach point.
+- E inspects a nearby place; M opens a spatial floor-plan map with a player marker. Choosing a location moves the player to a collision-checked approach point while preserving the camera mode.
+- H hides/restores the interface. Settings offers the same action; Escape or the visible Show interface button restores it. Touch movement remains available while the HUD is hidden.
 - R or the top reset button restores camera orientation without moving the player. Settings also provides Return to entrance.
 - Escape releases mouse lock and dismisses dialogs. Dialogs pause movement; losing window focus clears held inputs.
 - The top lighting button switches daylight/evening. Settings toggles markers and offers optional mouse lock.
@@ -48,14 +49,14 @@ See [GAME_DESIGN.md](GAME_DESIGN.md) for the Nielsen/Norman HCI rationale and li
 
 | Source in `3d_assets/` | Placement |
 |---|---|
-| `Hi3D-2026-12-05.glb` | Main PM workstation |
-| `Hi3D-2026-12-05 (1).glb` | Three-desk team workspace |
-| `Hi3D-2026-12-05 (3).glb` | Focus workstation; detached fragments excluded |
-| `Hi3D-2026-12-05 (4).glb` | Meeting and collaboration chairs |
+| `Hi3D_Untitled_allparts_20261205_191207.glb` | Clean dual-monitor PM workstation and three matching team desks |
+| `Hi3D_Modern Conference Table Set 3D Model_allparts_20261205_192425.glb` | Meeting room and collaboration tables with upholstered chairs |
+| `Hi3D_Modern Office Building 3D Miniature Model_allparts_20261205_184735.glb` | Exterior building across the courtyard, visible through the windows |
+| `Hi3D-2026-12-05 (4).glb` | Four desk chairs |
 
-Originals are unchanged. Runtime copies are in `../public/models/workplace/`, with source provenance in `manifest.json`. All four total approximately **13.15 MB**, compared with **273.84 MB** for the originals. Geometry is simplified, textures resized to at most 1024px, and meshes compressed with Meshopt. The three-desk model retains about 966,000 triangles to preserve texture seams; hardware rendering is recommended. Performance on physical mobile GPUs has not been established.
+Originals are unchanged. Runtime copies are in `../public/models/workplace/`, with source provenance in `manifest.json`. These four active downloads total **1.63 MB**, down from **13.15 MB** in the previous scene (about 88% smaller). Each source model has approximately 50,000 triangles; repeated furniture instances reuse geometry and materials. Textures are resized to at most 1024px and meshes compressed with Meshopt. Older derivatives remain available but are not requested by this scene. The shared public directory is copied into production output, so total build-directory size exceeds the active model download size. Performance on physical mobile GPUs has not been established.
 
-The shell, tables, lounge, plants, coffee station, skyline and planning board are procedural. No new paid models were generated.
+The shell, timber floor texture, lounge, plants, coffee station, courtyard and planning board are procedural. The newer supplied models replace the rougher workstation scans and procedural conference furniture. No new paid models were generated.
 
 To rebuild runtime copies directly from the source GLBs:
 
@@ -65,18 +66,18 @@ npm.cmd ci
 node tools/prepare-workplace-assets.mjs
 ```
 
-This separate tool writes only `public/models/workplace/`; the existing optimizer and shared optimized models are preserved.
+Append `--new` to prepare only source files not already recorded in the manifest. This separate tool writes only `public/models/workplace/`; the existing optimizer and shared optimized models are preserved.
 
 ## Integration
 
 `src/world.js` exports `createWorld(host, callbacks)`. `src/layout.js` defines stable hotspots: `manager`, `research`, `analytics`, `roadmap`, `launch`. They identify places, not mission progress.
 
-The standalone UI dispatches `careersim:location-selected` on `window`, with `{ id, name }` in `event.detail`. After initialization, `window.careerSimEnvironment` provides `selectLocation(id)`, `focus(id)`, `setMode(mode)`, and `getSnapshot()`. The snapshot contains loading status, player position, camera position, mode, avatar visibility, pause/lock state and selection.
+The standalone UI dispatches `careersim:location-selected` on `window`, with `{ id, name }` in `event.detail`. After initialization, `window.careerSimEnvironment` provides `selectLocation(id)`, `focus(id)`, `setMode(mode)`, and `getSnapshot()`. The snapshot contains model source names, loading status, player position, camera position, mode, avatar visibility, pause/lock state and selection.
 
 Three.js GLTFLoader and MeshoptDecoder load the supplied assets. No backend, API key or AI service is needed. Google Fonts is optional, with system-font fallback.
 
 ## Verification
 
-Five asset/layout/navigation tests and five browser tests cover all three views, position preservation, collision rules, keyboard/touch movement, dialog pausing, mouse-lock recovery, mobile overflow, WebGL failure and missing-model feedback. The production build passed. The lazy 3D JavaScript chunk is approximately 634 kB before gzip; Vite emits its standard large-chunk advisory.
+Five asset/layout/navigation tests and six browser tests cover all three views, position preservation, collision rules, keyboard/touch movement, dialog pausing, mouse-lock recovery, mobile overflow, WebGL failure, missing-model feedback, the exact active GLB requests, all five map destinations and HUD restoration. The production build passed. Vite emits its standard large-chunk advisory for the lazy 3D JavaScript bundle.
 
 See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for code and asset provenance.

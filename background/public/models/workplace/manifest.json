@@ -70,5 +70,59 @@
         0.30688936797189775
       ]
     }
+  },
+  "hi3d-modern-conference-table-set-3d-model-allparts-20261205-192425": {
+    "source": "3d_assets/Hi3D_Modern Conference Table Set 3D Model_allparts_20261205_192425.glb",
+    "file": "models/workplace/hi3d-modern-conference-table-set-3d-model-allparts-20261205-192425.glb",
+    "bytes": 421068,
+    "triangles": 49998,
+    "bounds": {
+      "min": [
+        -0.4710253179073334,
+        -0.174517457504781,
+        -0.37983300917346935
+      ],
+      "max": [
+        0.4696381390094757,
+        0.1260228949981053,
+        0.31621259086330394
+      ]
+    }
+  },
+  "hi3d-modern-office-building-3d-miniature-model-allparts-20261205-184735": {
+    "source": "3d_assets/Hi3D_Modern Office Building 3D Miniature Model_allparts_20261205_184735.glb",
+    "file": "models/workplace/hi3d-modern-office-building-3d-miniature-model-allparts-20261205-184735.glb",
+    "bytes": 450936,
+    "triangles": 49982,
+    "bounds": {
+      "min": [
+        -0.4851857125759125,
+        -0.25447436752539115,
+        -0.44014745721908477
+      ],
+      "max": [
+        0.46406251192092896,
+        0.19145531537752586,
+        0.4398053861627188
+      ]
+    }
+  },
+  "hi3d-untitled-allparts-20261205-191207": {
+    "source": "3d_assets/Hi3D_Untitled_allparts_20261205_191207.glb",
+    "file": "models/workplace/hi3d-untitled-allparts-20261205-191207.glb",
+    "bytes": 397984,
+    "triangles": 49998,
+    "bounds": {
+      "min": [
+        -0.4717339277267456,
+        -0.30599483081072576,
+        -0.24443745092373798
+      ],
+      "max": [
+        0.46728515625,
+        0.25930228062838323,
+        0.19634298459511706
+      ]
+    }
   }
 }

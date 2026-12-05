@@ -78,4 +78,63 @@ export class CollisionWorld {
     }
     return { x, z };
   }
+
+  /** True when a circle can travel in a straight line from a to b. */
+  canWalk(ax, az, bx, bz, radius = 0.3) {
+    const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 0.1));
+    for (let i = 1; i <= n; i++) if (!this.isFree(ax + (bx - ax) * i / n, az + (bz - az) * i / n, radius)) return false;
+    return true;
+  }
+
+  /**
+   * Shortest walkable route from (sx, sz) to (tx, tz) for a circle of radius:
+   * A* on a grid, then shortcut with line-of-sight checks. Returns
+   * [[x, z], ...] (excluding the start) or null when unreachable.
+   */
+  findPath(sx, sz, tx, tz, radius = 0.3, cell = 0.25) {
+    if (this.canWalk(sx, sz, tx, tz, radius)) return [[tx, tz]];
+    const b = this.bounds;
+    const W = Math.ceil((b.maxX - b.minX) / cell), H = Math.ceil((b.maxZ - b.minZ) / cell);
+    const toI = (x, z) => [Math.min(W - 1, Math.max(0, Math.floor((x - b.minX) / cell))), Math.min(H - 1, Math.max(0, Math.floor((z - b.minZ) / cell)))];
+    const cx = i => b.minX + (i + 0.5) * cell, cz = j => b.minZ + (j + 0.5) * cell;
+    const free = new Int8Array(W * H).fill(-1);
+    const ok = (i, j) => { const k = j * W + i; if (free[k] < 0) free[k] = this.isFree(cx(i), cz(j), radius) ? 1 : 0; return free[k] === 1; };
+    const [si, sj] = toI(sx, sz);
+    const end = this.nearestFree(tx, tz, radius);
+    const [ti, tj] = toI(end.x, end.z);
+    const g = new Float32Array(W * H).fill(Infinity), from = new Int32Array(W * H).fill(-1);
+    const open = [[0, si, sj]]; // tiny binary heap on f
+    const push = (e) => { open.push(e); let i = open.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (open[p][0] <= e[0]) break; open[i] = open[p]; i = p; } open[i] = e; };
+    const pop = () => { const top = open[0], last = open.pop(); if (open.length) { let i = 0; for (;;) { let l = 2 * i + 1, r = l + 1, m = i; if (l < open.length && open[l][0] < (m === i ? last[0] : open[m][0])) m = l; if (r < open.length && open[r][0] < (m === i ? last[0] : open[m][0])) m = r; if (m === i) break; open[i] = open[m]; i = m; } open[i] = last; } return top; };
+    g[sj * W + si] = 0;
+    const hfn = (i, j) => Math.hypot(i - ti, j - tj);
+    let found = false, guard = 0;
+    while (open.length && guard++ < 40000) {
+      const [, i, j] = pop();
+      if (i === ti && j === tj) { found = true; break; }
+      const k = j * W + i;
+      for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) {
+        if (!di && !dj) continue;
+        const ni = i + di, nj = j + dj;
+        if (ni < 0 || nj < 0 || ni >= W || nj >= H || !ok(ni, nj)) continue;
+        if (di && dj && (!ok(i + di, j) || !ok(i, j + dj))) continue;
+        const nk = nj * W + ni, cost = g[k] + (di && dj ? Math.SQRT2 : 1);
+        if (cost < g[nk]) { g[nk] = cost; from[nk] = k; push([cost + hfn(ni, nj), ni, nj]); }
+      }
+    }
+    if (!found) return null;
+    const cells = [];
+    for (let k = tj * W + ti; k >= 0 && k !== sj * W + si; k = from[k]) cells.push([cx(k % W), cz(Math.floor(k / W))]);
+    cells.reverse();
+    cells[cells.length - 1] = [end.x, end.z];
+    // String-pull: keep only the points needed to stay clear of obstacles.
+    const out = [];
+    let ax = sx, az = sz, i = 0;
+    while (i < cells.length) {
+      let j = cells.length - 1;
+      while (j > i && !this.canWalk(ax, az, cells[j][0], cells[j][1], radius)) j--;
+      out.push(cells[j]); [ax, az] = cells[j]; i = j + 1;
+    }
+    return out;
+  }
 }

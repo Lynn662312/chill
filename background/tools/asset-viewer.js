@@ -8,7 +8,7 @@ const params = new URLSearchParams(location.search);
 const only = params.get('slug');
 const PX = Number(params.get('px') || 320);
 if (only) grid.style.gridTemplateColumns = '1fr';
-const manifest = await fetch('models/optimized/manifest.json').then(r => r.json());
+const manifest = await fetch(params.get('manifest') || 'models/optimized/manifest.json').then(r => r.json());
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 renderer.setSize(PX, PX);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -50,6 +50,6 @@ for (const [slug, info] of Object.entries(manifest)) {
   }
   card.querySelector('pre').textContent =
     `source: ${info.source}\nnormalized size (x,y,z): ${size.toArray().map(v => v.toFixed(3)).join(', ')}\n` +
-    `tris: ${info.sourceTris.toLocaleString()} -> ${info.tris.toLocaleString()}   file: ${(info.bytes / 1e6).toFixed(2)} MB`;
+    `tris: ${info.sourceTris ? info.sourceTris.toLocaleString() + ' -> ' : ''}${(info.tris || 0).toLocaleString()}   file: ${((info.bytes || 0) / 1e6).toFixed(2)} MB`;
 }
 document.body.dataset.ready = '1';

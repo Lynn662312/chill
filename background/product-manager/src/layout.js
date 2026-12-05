@@ -1,13 +1,13 @@
 ﻿export const stations = [
- {id:'manager',number:'01',name:'Meeting room',place:'Team alignment',x:-5.2,z:-3.7,color:'#dbb079',description:'An enclosed meeting area for stand-ups, stakeholder reviews and product discussions.',asset:'Procedural meeting table + supplied Hi3D office chairs'},
- {id:'research',number:'02',name:'Research lounge',place:'Customer discovery',x:-5.3,z:2.8,color:'#b9a1db',description:'A quieter corner for interviews, customer calls and reviewing research notes.',asset:'Soft seating, coffee table and notebooks'},
- {id:'analytics',number:'03',name:'PM workstation',place:'Focus & analysis',x:-0.5,z:0.4,color:'#7cbab1',description:'The product manager’s desk, with the supplied monitor, laptop, peripherals and chair model.',asset:'Hi3D-2026-12-05.glb'},
- {id:'roadmap',number:'04',name:'Team workstations',place:'Cross-functional collaboration',x:3.3,z:-3.8,color:'#e1bb60',description:'Three supplied workstations beside the planning board, with a second focus desk nearby.',asset:'Hi3D-2026-12-05 (1).glb + Hi3D-2026-12-05 (3).glb'},
- {id:'launch',number:'05',name:'Collaboration table',place:'Planning & reviews',x:5,z:2.8,color:'#86a8ce',description:'A shared table for roadmap planning, design reviews and collaborative work.',asset:'Procedural table + supplied Hi3D office chairs'},
+ {id:'manager',number:'01',name:'Meeting room',x:-5.2,z:-3.7,color:'#cda56e',description:'A quiet glass room with a complete conference set. Bring the team together to review a product decision.',asset:'Supplied conference table and chairs'},
+ {id:'research',number:'02',name:'Research lounge',x:-5.3,z:2.8,color:'#b5b6a3',description:'A calm corner for customer conversations, reading and a change of pace.',asset:'Upholstered lounge with an office chair'},
+ {id:'analytics',number:'03',name:'PM workstation',x:-0.7,z:0,color:'#829f8e',description:'Your dual-monitor workspace, with a laptop, keyboard and room to think.',asset:'Supplied dual-monitor workstation'},
+ {id:'roadmap',number:'04',name:'Team workstations',x:3.6,z:-3.5,color:'#c1ac76',description:'Three matching desks beside the planning board, with clear paths between the team’s work areas.',asset:'Three instances of the supplied workstation'},
+ {id:'launch',number:'05',name:'Collaboration table',x:5,z:3,color:'#9bafa5',description:'A shared conference table for planning sessions, reviews and conversations away from your desk.',asset:'Supplied conference table and chairs'},
 ];
 export const assetFiles = [
- {id:'hi3d-2026-12-05',name:'PM workstation',source:'Hi3D-2026-12-05.glb'},
- {id:'hi3d-2026-12-05-1',name:'Three-desk workspace',source:'Hi3D-2026-12-05 (1).glb'},
- {id:'hi3d-2026-12-05-3',name:'Focus workstation',source:'Hi3D-2026-12-05 (3).glb'},
- {id:'hi3d-2026-12-05-4',name:'Office chair',source:'Hi3D-2026-12-05 (4).glb'},
+ {id:'hi3d-untitled-allparts-20261205-191207',role:'desk',name:'Dual-monitor workstation',source:'Hi3D_Untitled_allparts_20261205_191207.glb'},
+ {id:'hi3d-modern-conference-table-set-3d-model-allparts-20261205-192425',role:'conference',name:'Conference table set',source:'Hi3D_Modern Conference Table Set 3D Model_allparts_20261205_192425.glb'},
+ {id:'hi3d-modern-office-building-3d-miniature-model-allparts-20261205-184735',role:'building',name:'Courtyard office building',source:'Hi3D_Modern Office Building 3D Miniature Model_allparts_20261205_184735.glb'},
+ {id:'hi3d-2026-12-05-4',role:'chair',name:'Office chair',source:'Hi3D-2026-12-05 (4).glb'},
 ];

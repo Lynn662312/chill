@@ -1,4 +1,5 @@
 import {test,expect} from '@playwright/test';
+import {assetFiles,stations} from '../src/layout.js';
 const snapshot=p=>p.evaluate(()=>window.careerSimEnvironment.getSnapshot());
 async function ready(page){await page.goto('/');await expect(page.locator('#loading')).toHaveAttribute('data-loaded','4',{timeout:60000});}
 test('full-screen world has three actual camera perspectives, stable position and camera-relative motion',async({page})=>{
@@ -31,6 +32,21 @@ test('mobile full-screen HUD and touch movement preserve access to camera contro
  await page.locator('[data-camera="first"]').click();await expect(page.locator('#crosshair')).toBeVisible();
  const before=(await snapshot(page)).position;const button=page.locator('[data-direction="up"]');await button.dispatchEvent('pointerdown',{pointerId:1});await expect.poll(async()=>(await snapshot(page)).position.z,{timeout:15000}).toBeLessThan(before.z);await button.dispatchEvent('pointerup',{pointerId:1});
  await page.locator('#help-button').click();await expect(page.locator('dialog')).toBeVisible();await page.locator('#close-dialog').click();
+ await page.locator('#location-button').click();await page.screenshot({path:'artifacts/game-mobile-map.png'});
+ const map=await page.locator('.floor-map').boundingBox();for(const button of await page.locator('[data-location]').all()){const rect=await button.boundingBox();expect(rect.x).toBeGreaterThanOrEqual(map.x);expect(rect.x+rect.width).toBeLessThanOrEqual(map.x+map.width);}
+ await page.locator('[data-location="launch"]').click();await expect(page.locator('#current-location')).toHaveText('Collaboration table');
+});
+
+test('new supplied models load, floor-plan travel preserves the view, and hidden HUD is recoverable',async({page})=>{
+ const requests=[];page.on('request',request=>{if(request.url().endsWith('.glb'))requests.push(request.url().split('/').pop());});
+ await ready(page);expect(requests.sort()).toEqual(assetFiles.map(a=>a.id+'.glb').sort());
+ expect((await snapshot(page)).modelSources).toEqual(assetFiles.map(a=>a.source));
+ await page.keyboard.press('2');
+ for(const station of stations){await page.keyboard.press('m');await expect(page.locator('.floor-player')).toBeVisible();if(station.id==='manager')await page.screenshot({path:'artifacts/game-floor-map.png'});await page.locator(`[data-location="${station.id}"]`).click();await expect(page.locator('#current-location')).toHaveText(station.name);expect((await snapshot(page)).mode).toBe('first');}
+ const before=await snapshot(page);await page.keyboard.press('h');await expect(page.locator('.game-hud')).toBeHidden();await expect(page.locator('#restore-hud')).toBeVisible();expect((await snapshot(page)).position).toEqual(before.position);expect((await snapshot(page)).paused).toBe(false);
+ await page.keyboard.press('Escape');await expect(page.locator('.game-hud')).toBeVisible();
+ await page.locator('#settings-button').click();await page.locator('#hide-interface').click();await expect(page.locator('dialog')).not.toBeVisible();await expect(page.locator('.game-hud')).toBeHidden();
+ await page.locator('#restore-hud').click();await expect(page.locator('.game-hud')).toBeVisible();expect((await snapshot(page)).mode).toBe('first');
 });
 test('WebGL failure offers actionable recovery and location exploration',async({page})=>{
  await page.addInitScript(()=>{const get=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(kind,...args){if(kind.startsWith('webgl'))return null;return get.call(this,kind,...args);};});await page.goto('/');await expect(page.locator('#fallback')).toBeVisible();await expect(page.locator('[data-camera="first"]')).toBeDisabled();await page.locator('#fallback-locations').click();await page.locator('[data-location="launch"]').click();await expect(page.locator('#inspection-title')).toHaveText('Collaboration table');

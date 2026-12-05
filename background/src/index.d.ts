@@ -81,6 +81,8 @@ export interface OfficeEnvironment {
   removeInteraction(id: string): void;
   setInteractionEnabled(id: string, enabled: boolean): void;
   setInteractionState(id: string, state: InteractionInfo['state']): void;
+  /** Relabel a hotspot for a career module. */
+  updateInteraction(id: string, patch: { label?: string; prompt?: string; radius?: number; priority?: number; data?: Record<string, unknown> }): InteractionInfo | null;
   triggerInteraction(id: string): boolean;
   walkTo(target: string | [number, number], opts?: { interact?: boolean }): boolean;
   teleport(target: string | [number, number], rotationYDeg?: number): void;
@@ -93,8 +95,19 @@ export interface OfficeEnvironment {
   addNpc(def: { id: string; name?: string; role?: string; position: [number, number, number]; rotationY?: number; color?: string; interaction?: Partial<InteractionDef> }): THREE.Object3D;
   removeNpc(id: string): void;
   getNpc(id: string): THREE.Object3D | null;
+  /** Change an NPC name tag. */
+  setNpcInfo(id: string, info: { name?: string; role?: string }): void;
+  /** Walk an NPC through [x, z] waypoints; resolves true on arrival. */
+  moveNpc(id: string, path: [number, number][], opts?: { speed?: number; rotationY?: number }): Promise<boolean>;
+  /** Put an NPC at [x, z] instantly. */
+  placeNpc(id: string, at: [number, number], rotationYDeg?: number): boolean;
   setNpcModel(id: string, object: THREE.Object3D): void;
   getObject(id: string): THREE.Object3D | null;
+  /** Place a prop at runtime (loads its GLB if needed). */
+  addObject(def: { id: string; asset?: string; position: [number, number, number]; rotationY?: number; scale?: number; collider?: false | { size: [number, number]; offset?: [number, number] }; interactions?: Partial<InteractionDef>[] }): Promise<THREE.Object3D>;
+  removeObject(id: string): void;
+  /** Register or override an asset registry entry (see src/config/assets.js). */
+  registerAsset(id: string, entry: Record<string, unknown>): void;
   setSurface(objectId: string, surfaceName: 'screen' | 'board' | string, source: HTMLCanvasElement | HTMLImageElement | THREE.Texture): boolean;
   getAssetReport(): Record<string, AssetStatus>;
   refreshShadows(): void;

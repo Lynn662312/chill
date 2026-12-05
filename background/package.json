@@ -10,7 +10,8 @@
     "preview": "vite preview --host 127.0.0.1",
     "optimize-assets": "node tools/optimize-assets.mjs",
     "test": "node --test tests/*.test.js",
-    "test:browser": "node tools/smoke-test.mjs"
+    "test:browser": "node tools/smoke-test.mjs",
+    "test:sales": "node tools/sales-playthrough.mjs"
   },
   "dependencies": {
     "three": "0.180.0"
