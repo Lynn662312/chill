@@ -103,6 +103,7 @@ export interface DialogueEntry {
   channel: 'desk' | 'phone' | 'meeting';
   text: string;
   timestamp: number;
+  conversationWith?: CharacterId;
 }
 
 export interface NpcResponsePayload {
@@ -112,6 +113,9 @@ export interface NpcResponsePayload {
   unlockDirectory?: boolean;
   leadOutcome?: LeadCallStatus;
   scheduleWalkIn?: 'bakery' | 'cafe';
+  targetId?: CharacterId;
+  routing?: 'selected' | 'walk_closer' | 'phone' | 'legacy';
+  fallback?: boolean;
 }
 
 export interface VirtualFileEntry {
@@ -152,6 +156,33 @@ export interface SimulationMemory {
   visitedBy: Record<SceneCharacterId, boolean>;
   handbookOpened: boolean;
   pcUnlocked: Record<PcId, boolean>;
+  actionLog: ActionLogEntry[];
+  eventLog: DebriefRecord[];
+  learnCardIds: string[];
+  dismissedLearnCardIds: string[];
+  eventFlags: Record<string, boolean | number | string>;
+  reflection: { enjoyed: string; drained: string; tryAgain: string } | null;
+}
+
+export interface ActionLogEntry { id: string; at: number; actionId: string; detail?: string }
+export interface DebriefRecord {
+  eventId: string;
+  at: number;
+  text: string;
+  tone: 'good' | 'notice' | 'warn';
+  skillTags: string[];
+  npcLine: string;
+}
+export interface SimulationEvent {
+  id: string;
+  role: RoleType | 'both';
+  trigger: { kind: 'action'; actionId: string } | { kind: 'time'; atSeconds: number }
+    | { kind: 'state'; key: string; op: '==' | '>='; value: boolean | number | string };
+  effects: { key: string; value: boolean | number | string }[];
+  skillTags: string[];
+  learnCardId?: string;
+  fallbackNpcLines: string[];
+  debrief: { text: string; tone: 'good' | 'notice' | 'warn' };
 }
 
 export interface TaskItem {

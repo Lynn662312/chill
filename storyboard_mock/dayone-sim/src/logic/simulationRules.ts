@@ -295,8 +295,8 @@ export function createInitialLeads(): LeadRecord[] {
     }
 
     const shop = DEAD_SHOPS[deadIdx % DEAD_SHOPS.length];
-    // Alternate between completely silent (no one talks at all) and funny instant rejector
-    const isSilent = deadIdx % 2 === 1;
+    // Exactly 19 two-step rejectors and 28 no-pickups among the 47 dead ends.
+    const isSilent = deadIdx % 5 >= 2 || deadIdx === 46;
     const kind: LeadKind = isSilent ? 'silent' : 'rejector';
     const excuse = isSilent
       ? ''
@@ -398,6 +398,8 @@ export function createInitialMemory(role: RoleType, now = Date.now()): Simulatio
       desk: false,
       colleague: false,
     },
+    actionLog: [], eventLog: [], learnCardIds: [], dismissedLearnCardIds: [],
+    eventFlags: {}, reflection: null,
   };
 }
 
@@ -417,11 +419,12 @@ export function getActiveCharactersForRole(role: RoleType): {
       mock_sales: false,
     };
   }
+  // Product Analyst: the two walk-in clients visit to clarify their requests.
   return {
     boss: true,
     manager: true,
-    customer_handicraft: false,
-    customer_cafe: false,
+    customer_handicraft: true,
+    customer_cafe: true,
     mock_sales: true,
   };
 }
@@ -506,12 +509,7 @@ export function getMeetingSlideDeck(memory: SimulationMemory): SlideItem[] {
     .filter(Boolean);
 
   if (memory.role === 'analyst') {
-    const hasCustomSlides = memory.techSpec.slides.some(
-      (s) =>
-        !s.bullets[0]?.startsWith('Write down what Bakery') &&
-        !s.bullets[0]?.startsWith('Easy features for each') &&
-        !s.bullets[0]?.startsWith('Condo lift size check')
-    );
+    const hasCustomSlides = JSON.stringify(memory.techSpec.slides) !== JSON.stringify(createInitialSlides());
     if (hasCustomSlides) {
       return memory.techSpec.slides;
     }
@@ -633,6 +631,7 @@ export function computeActivityMetrics(memory: SimulationMemory): ActivityMetric
     crmCount > 0 ||
     leadsCalled > 0 ||
     memory.agencyDirectoryUnlocked ||
+    memory.clientRequestsRead ||
     memory.salesSummaryReport.trim().length >= 10 ||
     specChars >= 12 ||
     slidesEdited > 0 ||
@@ -792,6 +791,7 @@ export const PLAIN_SPEECH_REPLACEMENTS: ReadonlyArray<[RegExp, string]> = [
  */
 export function simplifySpokenText(text: string): string {
   let out = text
+    .replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, '')
     .replace(/[*_`#]+/g, '')
     .replace(/^\s*[-•]\s+/gm, '')
     .replace(/\s+/g, ' ')
@@ -817,14 +817,10 @@ export function simplifySpokenText(text: string): string {
 export function clampToTwoSentences(text: string): string {
   const cleaned = simplifySpokenText(text);
   if (!cleaned) return '';
-  const sentences = cleaned.match(/[^.!?]+[.!?]+/g);
-  if (!sentences || sentences.length === 0) {
-    return cleaned.endsWith('.') ? cleaned : `${cleaned}.`;
-  }
-  return sentences
-    .slice(0, 2)
-    .map((s) => s.trim())
-    .join(' ');
+  const sentences = (cleaned.match(/[^.!?]+(?:[.!?]+|$)/g) || [cleaned])
+    .slice(0, 2).map(s => /[.!?]$/.test(s.trim()) ? s.trim() : `${s.trim()}.`);
+  if (sentences.length === 1) sentences.push('Use this as a starting point for your next try.');
+  return sentences.join(' ');
 }
 
 export function normalizeEvaluationReport(

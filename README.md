@@ -29,7 +29,7 @@ if (!(Test-Path .env)) { Copy-Item .env.example .env }
 notepad .env
 ```
 
-Set `OPENAI_API_KEY` to your own OpenAI API key. The optional `OPENAI_MODEL` defaults to `gpt-5.4-mini`. The Express server calls the OpenAI Responses API for NPC dialogue, meeting questions and grading. The microphone and spoken playback use browser speech services. The offices and devices can be explored without a key. Keep .env local.
+Choose `AI_PROVIDER=gemini` or `AI_PROVIDER=openai`. For Gemini, set `GEMINI_API_KEY` and `GEMINI_MODEL` to a model enabled for your project. For OpenAI, set `OPENAI_API_KEY` and optionally `OPENAI_MODEL` (default `gpt-5.4-mini`). All provider calls stay on the Express server. Missing keys, missing Gemini model or provider failures use scripted dialogue and deterministic scoring. Microphone and playback still use browser speech services. Keep `.env` local; see the [backend setup and test guide](storyboard_mock/dayone-sim/README.md).
 
 From an existing installation on this computer, start the game with these commands.
 
@@ -42,7 +42,7 @@ Open [the career chooser](http://localhost:3000). **Become a Sales** starts on t
 
 ## Run a production build
 
-Use a Node host that can run Express. Check out the entire repository and download its runtime models with Git LFS before building. Run the install, build and start commands from `storyboard_mock/dayone-sim`. Set `NODE_ENV=production` for the running server and supply `OPENAI_API_KEY` as a server secret. The server listens on the host's `PORT`, or 3000 locally. TypeScript source files for the server, including `openai.ts` and `src/logic/`, must be present alongside the built `dist/` directory.
+Use a Node host that can run Express. Check out the entire repository and download its runtime models with Git LFS before building. Run the install, build and start commands from `storyboard_mock/dayone-sim`. Set `NODE_ENV=production` and supply the selected provider settings as server secrets. The server listens on `PORT`, or 3000 locally. Keep the server TypeScript modules and `src/logic/` alongside `dist/`; deploy the entire server project, not just the browser build.
 
 ```powershell
 npm.cmd install --include=dev
@@ -51,6 +51,6 @@ $env:NODE_ENV = "production"
 npm.cmd start
 ```
 
-On macOS, Linux and most deployment dashboards, use `npm` in place of `npm.cmd`. To check the running service, open [API health](http://localhost:3000/api/health). A configured server reports `provider: "openai"` and `hasApiKey: true`. Saving new credentials takes effect after a server restart.
+On macOS, Linux and most deployment dashboards, use `npm` in place of `npm.cmd`. Check [API health](http://localhost:3000/api/health) for the active `provider`, `hasApiKey`, `hasModel` and boolean `keyAvailability`. It never returns keys or backend URLs. Saving `.env` changes takes effect after a server restart.
 
 The [asset audit](doc/Asset_Requirements_Audit.md#8-integrated-game-asset-checklist) records what is playable and which character assets are pending. The [standalone Sales demo](http://127.0.0.1:5180/sales.html) is the design reference when its own dev server is running.

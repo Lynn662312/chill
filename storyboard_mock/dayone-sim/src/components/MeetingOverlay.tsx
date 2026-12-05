@@ -8,7 +8,6 @@ import {
   Mic,
   MicOff,
   Send,
-  Sparkles,
   User,
 } from 'lucide-react';
 import type { LaptopState, SlideItem } from '../types/simulation';
@@ -17,7 +16,8 @@ interface MeetingOverlayProps {
   slides: SlideItem[];
   activeSlideIndex: number;
   laptopState: LaptopState;
-  onPlugHdmi: () => void;
+  // The player is holding the loose HDMI connector from the table hub.
+  hdmiHeld: boolean;
   onUnplugLaptop: () => void;
   onChangeSlide: (index: number) => void;
   pitchStarted: boolean;
@@ -28,16 +28,15 @@ interface MeetingOverlayProps {
   collectedWordsCount: number;
   isProcessing: boolean;
   onSendTypedPitch: (text: string) => void;
+  // True once there is enough pitch to score; only changes the hint text.
   canGenerateResults: boolean;
-  onGenerateResults: () => void;
-  onReturnToDesk: () => void;
 }
 
 export function MeetingOverlay({
   slides,
   activeSlideIndex,
   laptopState,
-  onPlugHdmi,
+  hdmiHeld,
   onUnplugLaptop,
   onChangeSlide,
   pitchStarted,
@@ -49,8 +48,6 @@ export function MeetingOverlay({
   isProcessing,
   onSendTypedPitch,
   canGenerateResults,
-  onGenerateResults,
-  onReturnToDesk,
 }: MeetingOverlayProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -129,7 +126,7 @@ export function MeetingOverlay({
             <div className="text-center px-2">
               <User className="w-7 h-7 text-stone-500 mx-auto" />
               <p className="text-[10px] text-stone-400 mt-1">
-                {cameraError ? 'Camera off' : 'Presenter Cam'}
+                {cameraError ? 'Camera unavailable' : 'Camera off'}
               </p>
             </div>
           )}
@@ -148,28 +145,23 @@ export function MeetingOverlay({
         </div>
       </div>
 
-      {/* Unified Meeting Control Dock */}
+      {/* Meeting controls */}
       <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-30 max-w-[94vw] bg-stone-900/95 text-stone-100 rounded-xl border border-stone-700 shadow-2xl px-4 py-3 flex flex-col gap-2.5">
         {!laptopConnected && (
-          <div className="rounded-lg bg-amber-500/15 border border-amber-500/40 px-3 py-2 text-xs text-amber-200 flex items-center justify-between gap-3 flex-wrap">
-            <div className="flex items-center gap-2">
-              <Laptop className="w-4 h-4 shrink-0 text-amber-400" />
-              <span>
-                {laptopCarried
-                  ? 'You are holding your laptop! Click the HDMI cable on the table (or button) to plug it in.'
-                  : 'No laptop connected! Go back to your desk, pick up your laptop, then bring it here to plug into the HDMI cable.'}
-              </span>
-            </div>
-            {laptopCarried && (
-              <button
-                type="button"
-                onClick={onPlugHdmi}
-                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold whitespace-nowrap cursor-pointer shadow"
-              >
-                Plug into HDMI Cable
-              </button>
-            )}
-          </div>
+          <p className="text-xs text-stone-300 flex items-center gap-2" role="status">
+            <Laptop className="w-3.5 h-3.5 shrink-0 text-amber-300" />
+            <span>
+              {!laptopCarried
+                ? 'Your laptop is still at your desk. Bring it here to present.'
+                : hdmiHeld
+                  ? 'Now click the table to set your laptop down and plug the cable in.'
+                  : 'Pick up the HDMI cable on the table. The other end is already in the screen hub.'}
+            </span>
+          </p>
+        )}
+
+        {laptopConnected && pitchStarted && canGenerateResults && !isListening && (
+          <p className="text-[11px] text-emerald-300/90">You can press End Day whenever you are done.</p>
         )}
 
         {liveTranscriptPreview && (
@@ -213,7 +205,7 @@ export function MeetingOverlay({
               className="px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-45 text-white text-xs font-semibold flex items-center gap-2 whitespace-nowrap cursor-pointer"
             >
               <Camera className="w-3.5 h-3.5" />
-              <span>Start Pitch</span>
+              <span>Start pitch</span>
             </button>
           ) : (
             <button
@@ -227,7 +219,7 @@ export function MeetingOverlay({
               }`}
             >
               {isListening ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
-              <span>{isListening ? 'Finish Speaking' : 'Speak Pitch'}</span>
+              <span>{isListening ? 'Done speaking' : 'Speak'}</span>
             </button>
           )}
 
@@ -238,41 +230,18 @@ export function MeetingOverlay({
                 onClick={() => setShowTypeBox((v) => !v)}
                 className="px-3 py-2 rounded-lg bg-stone-800 hover:bg-stone-700 text-xs text-stone-200 whitespace-nowrap cursor-pointer"
               >
-                Type Pitch
+                Type instead
               </button>
               <button
                 type="button"
                 onClick={onUnplugLaptop}
                 className="px-3 py-2 rounded-lg bg-stone-800 hover:bg-stone-700 text-xs text-amber-300 whitespace-nowrap cursor-pointer"
               >
-                Unplug HDMI
+                Unplug
               </button>
             </>
           )}
 
-          <button
-            type="button"
-            onClick={onGenerateResults}
-            className={`px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-              canGenerateResults
-                ? 'bg-emerald-700 hover:bg-emerald-600 text-white'
-                : 'bg-stone-800 hover:bg-stone-700 text-stone-200'
-            }`}
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>Generate Results</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              stopCamera();
-              onReturnToDesk();
-            }}
-            className="px-3 py-2 rounded-lg text-xs text-stone-400 hover:text-white whitespace-nowrap cursor-pointer"
-          >
-            Back to Desk
-          </button>
         </div>
 
         {showTypeBox && laptopConnected && (
@@ -282,7 +251,7 @@ export function MeetingOverlay({
               aria-label="Type your presentation pitch"
               value={typedPitch}
               onChange={(e) => setTypedPitch(e.target.value)}
-              placeholder="Pitch your findings or answer Boss Richard & Manager Elena..."
+              placeholder="Type what you want to say to Richard and Elena"
               className="flex-1 min-w-[260px] rounded-lg bg-stone-950 border border-stone-700 px-3 py-2 text-xs text-stone-100 focus:outline-none focus:border-amber-500"
             />
             <button
@@ -292,7 +261,7 @@ export function MeetingOverlay({
               className="px-3 py-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50"
             >
               <Send className="w-3.5 h-3.5" />
-              <span>Pitch</span>
+              <span>Send</span>
             </button>
           </form>
         )}

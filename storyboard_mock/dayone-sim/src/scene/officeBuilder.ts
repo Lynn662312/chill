@@ -69,11 +69,11 @@ export function buildMissionProps(scene: THREE.Scene, renderer: THREE.WebGLRende
   }
   prop(desk,'desk-inlay',[0,0,0]);
   const deskLaptopGroup = laptop(desk,[.81,.006,.15]);
-  hit(deskLaptopGroup,[0,.18,-.02],[.56,.38,.42],'pc_desk','Work Laptop (Open / Carry)');
+  const deskLaptopHit = hit(deskLaptopGroup,[0,.18,-.02],[.56,.38,.42],'pc_desk','Work laptop');
   prop(desk,'dock',[.49,.004,.02]);
-  const deskDockHitProxy = hit(desk,[.71,.08,.14],[.46,.16,.36],'desk_dock','Place Laptop Back on Desk');
+  const deskDockHitProxy = hit(desk,[.71,.08,.14],[.46,.16,.36],'desk_dock','Laptop dock');
   const mobile = prop(desk,'smartphone',[.53,.006,.47],-.24);
-  hit(mobile,[0,.035,0],[.14,.09,.19],'mobile_phone','My Android Phone');
+  const mobileHit = hit(mobile,[0,.035,0],[.14,.09,.19],'mobile_phone','Your phone');
 
   const phone = group(desk,[-.9,.002,.30]);
   phone.rotation.y = -.35;
@@ -84,23 +84,97 @@ export function buildMissionProps(scene: THREE.Scene, renderer: THREE.WebGLRende
     phoneHandset.add(receiver);
   });
   const phoneLedMat = led(phone,[.094,.067,-.067],0x10b981);
-  hit(phone,[0,.09,0],[.32,.2,.30],'phone','Desk Phone');
+  const phoneHit = hit(phone,[0,.09,0],[.32,.2,.30],'phone','Desk phone');
   const book=prop(desk,'handbook',[-.52,.004,.41],.18);
-  hit(book,[0,.05,0],[.32,.14,.36],'handbook','Handbook (Click to Read)');
+  const handbookHit = hit(book,[0,.05,0],[.32,.14,.36],'handbook','Handbook');
   prop(desk,'pen',[-.68,.005,.42],.42);
 
   const conference = group(scene,layout.hdmi.toArray());
   conference.rotation.y = layout.meetingYaw;
   const hub=prop(conference,'hdmi-hub',[.32,.001,-.02]);
   const meetingHdmiLedMat=led(hub,[.06,.030,-.022],0xf59e0b);
+  // The cable's fixed end stays in the hub; only the connector end moves.
   const meetingHdmiLooseGroup=prop(conference,'hdmi-loose',[.24,.005,.24]);
-  const meetingHdmiHitProxy=hit(meetingHdmiLooseGroup,[-.08,.1,.08],[.55,.28,.55],'meeting_hdmi','HDMI cable');
+  const meetingHdmiHitProxy=hit(conference,[.25,.06,.26],[.34,.12,.34],'meeting_hdmi','HDMI cable');
+  const hubPortLocal = new THREE.Vector3(.32,.017,0);
   const meetingLaptopGroup=laptop(conference,[0,.003,.36]);
   meetingLaptopGroup.visible=false;
   prop(meetingLaptopGroup,'hdmi-connected',[0,0,0]);
-  hit(meetingLaptopGroup,[0,.18,-.02],[.56,.38,.42],'pc_desk','Connected Laptop (HDMI Plugged In)');
+  const meetingLaptopHit = hit(meetingLaptopGroup,[0,.18,-.02],[.56,.38,.42],'pc_desk','Your laptop');
+  // Port light beside the plug: glows green once the cable is in.
+  const portGlowMat = new THREE.MeshStandardMaterial({color:0x10b981, emissive:0x10b981, emissiveIntensity:0});
+  const portGlow = new THREE.Mesh(new THREE.BoxGeometry(.004,.008,.03), portGlowMat);
+  portGlow.position.set(.2315,.014,.03);
+  meetingLaptopGroup.add(portGlow);
+  // Where the laptop goes. Only clickable while the player carries the laptop.
+  const meetingTableHit = hit(conference,[0,.06,.36],[.52,.12,.42],'meeting_table','Meeting table');
+  meetingTableHit.visible = false;
   const carriedLaptop = laptop(scene,[0,0,0],true);
   carriedLaptop.visible=false;
+
+  // Cable in hand: a sagging tube from the hub port to the connector the player holds.
+  const cableMat = new THREE.MeshStandardMaterial({color:0x17191d, roughness:.55, metalness:.05});
+  const heldCable = new THREE.Mesh(new THREE.BufferGeometry(), cableMat);
+  heldCable.visible = false;
+  heldCable.castShadow = true;
+  scene.add(heldCable);
+  const heldPlug = new THREE.Group();
+  const plugBody = new THREE.Mesh(new THREE.BoxGeometry(.022,.016,.046), cableMat);
+  const plugTip = new THREE.Mesh(new THREE.BoxGeometry(.017,.009,.016),
+    new THREE.MeshStandardMaterial({color:0xc9a227, roughness:.3, metalness:.9}));
+  plugTip.position.z = .03;
+  heldPlug.add(plugBody, plugTip);
+  heldPlug.visible = false;
+  scene.add(heldPlug);
+  const cableStart = new THREE.Vector3();
+  const cableCurve = new THREE.CatmullRomCurve3([0,1,2,3,4].map(() => new THREE.Vector3()));
+  const lastCableEnd = new THREE.Vector3(Infinity, 0, 0);
+  function hubPortWorld(target: THREE.Vector3) {
+    conference.updateMatrixWorld();
+    return target.copy(hubPortLocal).applyMatrix4(conference.matrixWorld);
+  }
+  function setHeldCable(end: THREE.Vector3 | null, facing = 0) {
+    heldCable.visible = heldPlug.visible = !!end;
+    if (!end) { lastCableEnd.set(Infinity, 0, 0); return; }
+    heldPlug.position.copy(end);
+    heldPlug.rotation.set(-.35, facing, 0);
+    if (lastCableEnd.distanceToSquared(end) < 1e-5) return;
+    lastCableEnd.copy(end);
+    hubPortWorld(cableStart);
+    const span = Math.hypot(end.x - cableStart.x, end.z - cableStart.z);
+    const pts = cableCurve.points;
+    pts[0].copy(cableStart);
+    // Over the table edge, then a gentle sag, then up into the hand.
+    pts[1].lerpVectors(cableStart, end, .22); pts[1].y = cableStart.y + .01;
+    pts[2].lerpVectors(cableStart, end, .5); pts[2].y = Math.min(cableStart.y, end.y) - .12 - span * .06;
+    pts[3].lerpVectors(cableStart, end, .82); pts[3].y = end.y - .1;
+    pts[4].copy(end).add(new THREE.Vector3(0, -.03, 0));
+    heldCable.geometry.dispose();
+    heldCable.geometry = new THREE.TubeGeometry(cableCurve, 28, .0055, 6, false);
+  }
+
+  // Subtle objective marker: a small warm star that floats over the current task.
+  const starCanvas = document.createElement('canvas');
+  starCanvas.width = starCanvas.height = 128;
+  const sc = starCanvas.getContext('2d')!;
+  sc.translate(64, 64);
+  sc.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const r = i % 2 ? 22 : 52, a = -Math.PI / 2 + i * Math.PI / 5;
+    sc.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+  }
+  sc.closePath();
+  sc.shadowColor = 'rgba(0,0,0,.35)'; sc.shadowBlur = 8;
+  sc.fillStyle = '#f2c14e'; sc.fill();
+  sc.shadowBlur = 0; sc.lineWidth = 5; sc.strokeStyle = '#fff8e6'; sc.stroke();
+  const starTexture = new THREE.CanvasTexture(starCanvas);
+  starTexture.colorSpace = THREE.SRGBColorSpace;
+  const objectiveStar = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: starTexture, transparent: true, depthTest: false, depthWrite: false, opacity: .9, toneMapped: false }));
+  objectiveStar.scale.setScalar(.16);
+  objectiveStar.renderOrder = 999;
+  objectiveStar.visible = false;
+  scene.add(objectiveStar);
 
   const display=prop(scene,'presentation-display',layout.display.toArray(),layout.meetingYaw);
   const slideCanvas=document.createElement('canvas');
@@ -109,7 +183,6 @@ export function buildMissionProps(scene: THREE.Scene, renderer: THREE.WebGLRende
   slideTexture.colorSpace=THREE.SRGBColorSpace;
   slideTexture.anisotropy=maxAniso;
   surface(display,liveScreen(slideTexture,.16),3.22,1.81,[0,0,.044]);
-  hit(scene,[layout.door.x,1.25,layout.door.z],[1.4,2.4,.5],'meeting','Meeting Room');
 
   const sales = layout.name === 'BeliFlow Sales office';
   const boardCanvas = document.createElement('canvas');
@@ -143,7 +216,7 @@ export function buildMissionProps(scene: THREE.Scene, renderer: THREE.WebGLRende
     const faces = [-0.248, 0.624].map(x => {
       const face = new THREE.Mesh<THREE.PlaneGeometry, THREE.Material>(screenFace, mat);
       face.position.set(x, 1.231, -0.393);
-      face.userData = { interactType: target, label: target === 'pc_desk' ? 'Work laptop' : 'Side PC (Sales Alex)' };
+      face.userData = { interactType: target, label: target === 'pc_desk' ? 'Work laptop' : "Sales Alex's PC" };
       stand.add(face);
       interactables.push(face);
       return face;
@@ -159,9 +232,16 @@ export function buildMissionProps(scene: THREE.Scene, renderer: THREE.WebGLRende
     interactables.push(sideDisplay);
     return [...faces, sideDisplay];
   }
-  attachDisplays(layout.side, layout.sideScale, sideMonitorMat, 'pc_colleague');
+  const sideFaces = attachDisplays(layout.side, layout.sideScale, sideMonitorMat, 'pc_colleague');
   const deskFaces = attachDisplays(layout.desk, 1, deskMonitorMat, 'pc_desk');
-  return { interactables, deskLaptopGroup, meetingLaptopGroup, carriedLaptop, deskDockHitProxy,
+  // Where each interaction is measured from for the 2.2 m reach rule.
+  const anchors = {
+    pc_desk: deskLaptopHit, meeting_laptop: meetingLaptopHit, desk_dock: deskDockHitProxy,
+    mobile_phone: mobileHit, phone: phoneHit, handbook: handbookHit,
+    meeting_hdmi: meetingHdmiHitProxy, meeting_table: meetingTableHit, pc_colleague: sideFaces[0],
+  };
+  return { interactables, anchors, deskLaptopGroup, meetingLaptopGroup, carriedLaptop, deskDockHitProxy,
+    smartphone: mobile, meetingTableHit, portGlowMat, hubPortWorld, setHeldCable, objectiveStar,
     meetingHdmiLooseGroup, meetingHdmiLedMat, meetingHdmiHitProxy, deskMonitorCanvas, deskMonitorTexture,
     deskMonitorMat, sideMonitorCanvas, sideMonitorTexture, sideMonitorMat, phoneHandset, phoneLedMat,
     slideCanvas, slideTexture, contactShadowTex, drawBoard,
@@ -170,8 +250,9 @@ export function buildMissionProps(scene: THREE.Scene, renderer: THREE.WebGLRende
         face.material = docked ? deskMonitorMat : blank;
         face.userData.interactType = docked ? 'pc_desk' : 'desk_dock';
         face.userData.label = docked ? 'Work laptop' : 'Laptop dock';
+        face.userData.anchor = docked ? undefined : 'desk_dock';
       }
     },
-    dispose() { blank.dispose(); contactShadowTex.dispose(); }
+    dispose() { blank.dispose(); contactShadowTex.dispose(); starTexture.dispose(); heldCable.geometry.dispose(); }
   };
 }

@@ -61,7 +61,15 @@ test('conditional character roster spawns exact actors per role and client_reque
   ]);
 
   const analystActors = getActiveCharacterList('analyst');
-  assert.deepEqual(analystActors.sort(), ['boss', 'manager', 'mock_sales']);
+  assert.deepEqual(analystActors.sort(), [
+    'boss',
+    'customer_cafe',
+    'customer_handicraft',
+    'manager',
+    'mock_sales',
+  ]);
+  // Sales mode never spawns Sales Alex: the player is the salesperson.
+  assert.equal(salesActors.includes('mock_sales'), false);
 
   assert.equal(CLIENT_REQUESTS_TXT.includes('SWEET CRUMB BAKERY'), true);
   assert.equal(CLIENT_REQUESTS_TXT.includes('100'), true);

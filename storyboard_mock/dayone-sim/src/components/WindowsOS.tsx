@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Briefcase,
+  Building2,
   Calculator as CalcIcon,
   Calendar as CalendarIcon,
   CheckCircle2,
   ClipboardList,
   FileText,
   Folder,
-  Globe,
   HardDrive,
   Laptop,
   Lock,
@@ -19,7 +19,6 @@ import {
   Network,
   Phone,
   Plus,
-  RefreshCw,
   Search,
   Send,
   Settings as SettingsIcon,
@@ -68,7 +67,7 @@ type WinAppId =
   | 'explorer'
   | 'notepad'
   | 'cmd'
-  | 'edge'
+  | 'intranet'
   | 'directory'
   | 'crm'
   | 'specs'
@@ -178,9 +177,9 @@ export function WindowsOS({
       title:
         pcId === 'desk'
           ? memory.role === 'analyst'
-            ? 'This PC — File Explorer'
-            : 'Phone Directory (50 Numbers)'
-          : 'This PC — Sales Alex',
+            ? 'File Explorer'
+            : 'Phone List - Phone directory'
+          : 'File Explorer',
       x: 118,
       y: 38,
       width: 790,
@@ -216,16 +215,16 @@ export function WindowsOS({
       id: 'f-handbook',
       name: 'it_login_guide.txt',
       folder: 'Documents',
-      content: `CAREERSIM CORP IT LOGIN GUIDE\nDomain: CAREERSIM.CORP\nLaptop Password: ${PC_PASSWORDS.desk}\nSide PC Password: ${PC_PASSWORDS.colleague}\nVPN Server: vpn.careersim.corp\nMeeting Room Display: HDMI-1 (Plug in your laptop!)`,
-      modified: 'Today 08:30',
+      content: `CAREERSIM IT - SIGN-IN GUIDE\n\nDomain: CAREERSIM\nYour laptop password: ${PC_PASSWORDS.desk}\nAlex's PC password: ${PC_PASSWORDS.colleague}\n\nMeeting room screen: the HDMI cable is already plugged into the hub on the table. Just plug the loose end into your laptop.`,
+      modified: 'Today, 8:30 AM',
       readOnly: true,
     },
     {
       id: 'f-shared',
       name: 'company_rules.txt',
       folder: 'Company Shared (Z:)',
-      content: `CAREERSIM OFFICE TIPS:\n1. Always be polite on phone calls (Voice only!).\n2. Carry your laptop to the left glass Meeting Room before the 20-minute meeting (or Boss Richard will come scold you!).\n3. Boss Richard hates big buzzwords—keep your pitch plain and clear!`,
-      modified: 'Yesterday',
+      content: `OFFICE TIPS\n\n1. Be polite on calls. Use the mic or enable typing in Notes.\n2. The pitch meeting is in the glass meeting room. Bring your laptop before the 20 minutes are up.\n3. Richard does not like buzzwords. Keep your pitch plain and clear.`,
+      modified: 'Yesterday, 5:42 PM',
       readOnly: true,
     },
   ]);
@@ -238,14 +237,12 @@ export function WindowsOS({
   const [cmdInput, setCmdInput] = useState('');
   const [cmdLines, setCmdLines] = useState<string[]>([
     'Microsoft Windows [Version 10.0.26100.2454]',
-    '(c) CareerSim Enterprise Managed Device — Domain: CAREERSIM.CORP',
-    'Type "help" for real commands (dir, whoami, ipconfig, net user, type notes.txt, type client_requests.txt).',
+    '(c) Microsoft Corporation. All rights reserved.',
     '',
   ]);
 
-  // Edge browser state
-  const [edgeUrl, setEdgeUrl] = useState('https://intranet.careersim.corp');
-  const [edgeInput, setEdgeInput] = useState('https://intranet.careersim.corp');
+  // Intranet app page
+  const [intranetPage, setIntranetPage] = useState<'home' | 'it' | 'meeting'>('home');
 
   // Teams chat state
   const [teamsChannel, setTeamsChannel] = useState<'general' | 'sales-floor' | 'it-helpdesk'>('general');
@@ -254,17 +251,17 @@ export function WindowsOS({
     Record<'general' | 'sales-floor' | 'it-helpdesk', Array<{ from: string; time: string; text: string }>>
   >({
     general: [
-      { from: 'Manager Elena', time: '08:45', text: 'Morning everyone! Welcome to our new intern on Day One!' },
-      { from: 'Sales Alex', time: '08:52', text: 'Someone left half a durian puff in the pantry fridge. Please claim it before it walks away.' },
-      { from: 'Boss Richard', time: '09:00', text: 'Pitch meeting is in 20 minutes in the left glass room. Bring your laptop—HDMI cable is on the table.' },
+      { from: 'Elena (Manager)', time: '8:45 AM', text: 'Morning all. Please welcome our new intern, starting today.' },
+      { from: 'Alex (Sales)', time: '8:52 AM', text: 'Whoever left half a durian puff in the pantry fridge, please claim it before the smell spreads.' },
+      { from: 'Richard (Boss)', time: '9:00 AM', text: 'Pitch meeting in 20 minutes, glass meeting room. Bring your laptop. The HDMI cable is on the table.' },
     ],
     'sales-floor': [
-      { from: 'Manager Elena', time: '08:55', text: 'Heads up: Batch 1 numbers (1-25) are super cold. Call Apex Agency (555-0100) for Batch 2 (26-50)!' },
-      { from: 'Sales Alex', time: '08:58', text: 'Watch out for that furniture boss in Batch 2—he does not mess around!' },
+      { from: 'Elena (Manager)', time: '8:55 AM', text: 'Heads up, Batch 1 (1 to 25) is quite cold. If nobody bites, call Apex Agency at 555-0100 for Batch 2.' },
+      { from: 'Alex (Sales)', time: '8:58 AM', text: 'The furniture boss in Batch 2 is very direct. Have your numbers ready before you call.' },
     ],
     'it-helpdesk': [
-      { from: 'IT Support Desk', time: '08:30', text: 'Active Directory DC01 is healthy. VPN CAREERSIM-CORP-VPN is online.' },
-      { from: 'IT Support Desk', time: '08:40', text: 'Reminder: Please unplug your laptop cleanly before carrying it to the Meeting Room.' },
+      { from: 'IT Support', time: '8:30 AM', text: 'All systems normal this morning.' },
+      { from: 'IT Support', time: '8:40 AM', text: 'Meeting room screen: the HDMI cable stays in the hub. Plug the loose end into your laptop, no need to touch the hub.' },
     ],
   });
 
@@ -358,19 +355,19 @@ export function WindowsOS({
     }
 
     const defaults: Record<WinAppId, { title: string; w: number; h: number }> = {
-      explorer: { title: 'This PC — File Explorer', w: 780, h: 490 },
+      explorer: { title: 'File Explorer', w: 780, h: 490 },
       notepad: { title: 'Notepad', w: 640, h: 460 },
-      cmd: { title: 'Administrator: Command Prompt', w: 660, h: 420 },
-      edge: { title: 'Microsoft Edge — CareerSim Intranet', w: 800, h: 510 },
-      directory: { title: 'Phone Directory (50 Numbers)', w: 820, h: 520 },
-      crm: { title: 'CRM & Lead Tracker', w: 790, h: 500 },
-      specs: { title: 'Pitch Deck & Solution Notes', w: 780, h: 500 },
+      cmd: { title: 'Command Prompt', w: 660, h: 420 },
+      intranet: { title: 'CareerSim Intranet', w: 720, h: 470 },
+      directory: { title: 'Phone List - Phone directory', w: 820, h: 520 },
+      crm: { title: 'CRM Tracker', w: 790, h: 500 },
+      specs: { title: 'Pitch Slides', w: 780, h: 500 },
       settings: { title: 'Settings', w: 780, h: 500 },
       aduc: { title: 'Active Directory Users & Computers', w: 780, h: 490 },
-      teams: { title: 'Microsoft Teams (CareerSim Corp)', w: 760, h: 480 },
+      teams: { title: 'Teams', w: 760, h: 480 },
       calculator: { title: 'Calculator', w: 320, h: 430 },
-      calendar: { title: 'Calendar — Today', w: 540, h: 430 },
-      tasks: { title: 'CareerSim Tasks', w: 480, h: 430 },
+      calendar: { title: 'Calendar', w: 540, h: 430 },
+      tasks: { title: 'Today\'s tasks', w: 480, h: 430 },
     };
 
     zCounterRef.current += 1;
@@ -441,7 +438,7 @@ export function WindowsOS({
       setPasswordInput('');
       onUnlockPc(pcId);
     } else {
-      setLoginError('Wrong password. Check the handwritten notebook on your desk!');
+      setLoginError('That password is incorrect. Try again.');
     }
   };
 
@@ -582,7 +579,7 @@ export function WindowsOS({
     return (
       <div
         role="dialog"
-        aria-label="Windows Domain Sign-In"
+        aria-label="Windows sign-in"
         className="fixed inset-0 z-40 flex flex-col items-center justify-center text-white select-none"
         style={{ background: currentWallpaper.bg }}
       >
@@ -592,7 +589,7 @@ export function WindowsOS({
           className="fixed top-5 right-6 px-3.5 py-2 rounded-lg bg-black/40 hover:bg-black/60 border border-white/15 text-xs font-medium flex items-center gap-1.5 cursor-pointer"
         >
           <X className="w-3.5 h-3.5" />
-          <span>Back to Office</span>
+          <span>Close laptop</span>
         </button>
 
         <div className="w-full max-w-sm px-6 text-center space-y-5">
@@ -602,11 +599,9 @@ export function WindowsOS({
 
           <div className="space-y-1">
             <h2 className="text-2xl font-bold tracking-tight">
-              {pcId === 'desk' ? 'CareerSim Intern' : 'Sales Alex'}
+              {pcId === 'desk' ? 'Intern' : 'Alex Rivera'}
             </h2>
-            <p className="text-xs font-mono text-sky-200/90">
-              Sign in to: {domainAccount} (AD: CAREERSIM.CORP)
-            </p>
+            <p className="text-xs text-white/70">{domainAccount}</p>
           </div>
 
           <form onSubmit={handleLogin} className="space-y-3">
@@ -615,7 +610,7 @@ export function WindowsOS({
                 type="password"
                 value={passwordInput}
                 onChange={(e) => setPasswordInput(e.target.value)}
-                placeholder="Enter Windows password..."
+                placeholder="Password"
                 aria-label="Windows password"
                 autoFocus
                 className="flex-1 bg-transparent px-3.5 py-2.5 text-sm text-white placeholder:text-white/50 focus:outline-none"
@@ -633,8 +628,8 @@ export function WindowsOS({
             )}
           </form>
 
-          <p className="text-xs text-white/65">
-            Hint: Check the handwritten notebook on your desk for Password1 / Password2.
+          <p className="text-xs text-white/55">
+            {pcId === 'desk' ? 'Forgot it? The password is in the handbook on your desk.' : 'Alex keeps his password in the handbook too.'}
           </p>
         </div>
       </div>
@@ -644,24 +639,30 @@ export function WindowsOS({
   // =========================================================================
   // 2. FULL WINDOWS 11 ENTERPRISE DESKTOP (REAL DRAG / RESIZE / MIN / MAX)
   // =========================================================================
-  const desktopIcons: Array<{ label: string; icon: typeof Folder; onClick: () => void; color: string }> = [
+  type LaunchItem = { label: string; icon: typeof Folder; onClick: () => void; color: string };
+  const desktopIcons: LaunchItem[] = [
     { label: 'This PC', icon: HardDrive, onClick: () => openApp('explorer'), color: 'text-sky-300' },
     { label: 'notes.txt', icon: FileText, onClick: () => openTextFileInNotepad('notes.txt'), color: 'text-amber-300' },
-    { label: 'client_requests.txt', icon: FileText, onClick: () => openTextFileInNotepad('client_requests.txt'), color: 'text-emerald-300' },
-    { label: '50 Phone List', icon: Phone, onClick: () => openApp('directory'), color: 'text-green-300' },
-    { label: 'Microsoft Edge', icon: Globe, onClick: () => openApp('edge'), color: 'text-cyan-300' },
+    ...(memory.role === 'analyst'
+      ? [
+          { label: 'client_requests.txt', icon: FileText, onClick: () => openTextFileInNotepad('client_requests.txt'), color: 'text-emerald-300' },
+          { label: 'Pitch Slides', icon: Briefcase, onClick: () => openApp('specs'), color: 'text-orange-300' },
+        ]
+      : [
+          { label: 'Phone List', icon: Phone, onClick: () => openApp('directory'), color: 'text-green-300' },
+          { label: 'CRM Tracker', icon: Briefcase, onClick: () => openApp('crm'), color: 'text-orange-300' },
+        ]),
+    { label: 'Intranet', icon: Building2, onClick: () => openApp('intranet'), color: 'text-cyan-300' },
     { label: 'Teams', icon: MessageSquare, onClick: () => openApp('teams'), color: 'text-indigo-300' },
+  ];
+  // Start menu: everything on the desktop plus the system apps.
+  const startItems: LaunchItem[] = [
+    ...desktopIcons,
+    { label: 'Settings', icon: SettingsIcon, onClick: () => openApp('settings'), color: 'text-slate-200' },
+    { label: 'Calendar', icon: CalendarIcon, onClick: () => openApp('calendar'), color: 'text-violet-300' },
+    { label: 'Calculator', icon: CalcIcon, onClick: () => openApp('calculator'), color: 'text-teal-300' },
     { label: 'Command Prompt', icon: Terminal, onClick: () => openApp('cmd'), color: 'text-emerald-400' },
     { label: 'Active Directory', icon: Shield, onClick: () => openApp('aduc'), color: 'text-blue-300' },
-    { label: 'Settings', icon: SettingsIcon, onClick: () => openApp('settings'), color: 'text-slate-200' },
-    {
-      label: memory.role === 'sales' ? 'CRM Tracker' : 'Pitch Slides',
-      icon: Briefcase,
-      onClick: () => openApp(memory.role === 'sales' ? 'crm' : 'specs'),
-      color: 'text-orange-300',
-    },
-    { label: 'Calculator', icon: CalcIcon, onClick: () => openApp('calculator'), color: 'text-teal-300' },
-    { label: 'Calendar', icon: CalendarIcon, onClick: () => openApp('calendar'), color: 'text-violet-300' },
   ];
 
   const filteredDirectoryLeads = visibleLeads.filter((l) => {
@@ -698,7 +699,7 @@ export function WindowsOS({
             name: 'notes.txt',
             kind: 'txt',
             size: `${Math.max(1, Math.ceil(memory.notes.length / 100))} KB`,
-            modified: 'Live Sync',
+            modified: 'Just now',
             onOpen: () => openTextFileInNotepad('notes.txt'),
           },
           {
@@ -706,15 +707,15 @@ export function WindowsOS({
             name: 'client_requests.txt',
             kind: 'txt',
             size: '3 KB',
-            modified: 'From Sales',
+            modified: 'Today, 8:50 AM',
             onOpen: () => openTextFileInNotepad('client_requests.txt'),
           },
           {
             id: 'sys-dir',
-            name: 'phone_directory_50.app',
+            name: 'Phone List',
             kind: 'app',
-            size: '50 entries',
-            modified: 'Today',
+            size: 'Shortcut',
+            modified: 'Today, 8:15 AM',
             onOpen: () => openApp('directory'),
           }
         );
@@ -744,10 +745,10 @@ export function WindowsOS({
               onClick={handleCreateCustomFile}
               className="px-2.5 py-1 rounded bg-sky-600 hover:bg-sky-500 text-white font-medium flex items-center gap-1 cursor-pointer"
             >
-              <Plus className="w-3.5 h-3.5" /> New .txt
+              <Plus className="w-3.5 h-3.5" /> New
             </button>
             <div className="flex-1 bg-[#14161a] border border-white/10 rounded px-2.5 py-1 font-mono text-[11px] text-slate-300">
-              C:\Users\Intern\{explorerFolder}
+              {explorerFolder === 'Company Shared (Z:)' ? 'Z:\\' : `C:\\Users\\Intern\\${explorerFolder}`}
             </div>
           </div>
 
@@ -775,9 +776,9 @@ export function WindowsOS({
                 <thead>
                   <tr className="text-[11px] text-slate-400 border-b border-white/10">
                     <th className="py-1.5 font-medium">Name</th>
-                    <th className="py-1.5 font-medium">Modified</th>
+                    <th className="py-1.5 font-medium">Date modified</th>
                     <th className="py-1.5 font-medium">Size</th>
-                    <th className="py-1.5 font-medium text-right">Action</th>
+                    <th className="py-1.5 font-medium text-right"><span className="sr-only">Actions</span></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -866,18 +867,18 @@ export function WindowsOS({
             value={currentNotepadText}
             onChange={(e) => handleNotepadChange(e.target.value)}
             readOnly={isNotepadReadOnly}
-            placeholder="Type your notes here... (notes.txt auto-syncs with your Notes button and Meeting Room pitch!)"
+            placeholder={activeNotepadFile === 'notes.txt' ? 'Type your notes here.' : ''}
             className="flex-1 w-full bg-[#14161a] text-slate-100 font-mono text-xs leading-relaxed p-4 resize-none focus:outline-none"
           />
           <div className="px-3 py-1 bg-[#20232a] border-t border-white/10 flex items-center justify-between text-[11px] text-slate-400">
             <span>
               {activeNotepadFile === 'notes.txt'
-                ? 'Live-synced with Office Notes & Meeting Pitch'
+                ? 'Saved automatically'
                 : isNotepadReadOnly
-                  ? 'Read-only file from Sales Team'
-                  : 'Local text file'}
+                  ? 'Read-only'
+                  : 'Saved automatically'}
             </span>
-            <span>{currentNotepadText.length} chars · UTF-8</span>
+            <span>{currentNotepadText.length} characters · UTF-8</span>
           </div>
         </div>
       );
@@ -891,14 +892,10 @@ export function WindowsOS({
           <div className="p-3 bg-[#1f2430] border-b border-white/10 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h3 className="font-semibold text-sm text-white">Company Phone Directory (50 Numbers)</h3>
+                <h3 className="font-semibold text-sm text-white">Phone directory</h3>
                 <p className="text-[11px] text-slate-300">
-                  Called: {calledTotal}/50 · Batch 1 (#01–#25) ready · Batch 2 (#26–#50):{' '}
-                  {memory.agencyDirectoryUnlocked ? (
-                    <span className="text-emerald-300 font-semibold">Unlocked!</span>
-                  ) : (
-                    <span className="text-amber-300 font-semibold">Locked — Call Agency ({AGENCY_PHONE_NUMBER})</span>
-                  )}
+                  Called {calledTotal} of {memory.agencyDirectoryUnlocked ? 50 : 25}
+                  {!memory.agencyDirectoryUnlocked && <> · Batch 2 comes from Apex Agency</>}
                 </p>
               </div>
               <button
@@ -907,7 +904,7 @@ export function WindowsOS({
                 className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-semibold flex items-center gap-1.5 cursor-pointer"
               >
                 <Phone className="w-3.5 h-3.5" />
-                <span>Call Agency ({AGENCY_PHONE_NUMBER})</span>
+                <span>Call Apex Agency</span>
               </button>
             </div>
 
@@ -929,7 +926,7 @@ export function WindowsOS({
                     dirBatchFilter === 'batch2' ? 'bg-sky-600 text-white' : 'text-slate-300'
                   }`}
                 >
-                  Batch 2 (#26–#50) {memory.agencyDirectoryUnlocked ? '' : '🔒'}
+                  Batch 2 (#26–#50)
                 </button>
                 <button
                   type="button"
@@ -945,7 +942,7 @@ export function WindowsOS({
                 type="text"
                 value={dirSearch}
                 onChange={(e) => setDirSearch(e.target.value)}
-                placeholder="Search name, shop, or number..."
+                placeholder="Search name, shop or number"
                 className="flex-1 bg-black/35 border border-white/15 rounded-lg px-2.5 py-1 text-xs text-white placeholder:text-slate-400 focus:outline-none focus:border-sky-400"
               />
             </div>
@@ -955,17 +952,16 @@ export function WindowsOS({
             {dirBatchFilter === 'batch2' && !memory.agencyDirectoryUnlocked ? (
               <div className="h-full flex flex-col items-center justify-center text-center gap-3 p-6">
                 <Lock className="w-10 h-10 text-amber-400" />
-                <p className="text-sm font-semibold text-white">Batch 2 (#26–#50) is Locked</p>
+                <p className="text-sm font-semibold text-white">You don't have Batch 2 yet</p>
                 <p className="text-xs text-slate-300 max-w-sm">
-                  None of the first 25 numbers want to buy! Call Apex Agency at{' '}
-                  <span className="font-mono text-amber-300">{AGENCY_PHONE_NUMBER}</span> by voice and ask for 25 more numbers.
+                  Call Apex Agency at <span className="font-mono text-amber-300">{AGENCY_PHONE_NUMBER}</span> and ask for the next 25 numbers.
                 </p>
                 <button
                   type="button"
                   onClick={() => onQuickDial(AGENCY_PHONE_NUMBER)}
                   className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold cursor-pointer"
                 >
-                  Call Agency Now (Voice Only)
+                  Call Apex Agency
                 </button>
               </div>
             ) : (
@@ -997,12 +993,14 @@ export function WindowsOS({
                         {lead.status !== 'uncontacted' && (
                           <span className={`px-1.5 py-0.5 rounded border text-[10px] ${statusColor}`}>
                             {lead.status === 'no_answer'
-                              ? 'Silent'
+                              ? 'No answer'
                               : lead.status === 'walk_in_booked'
-                                ? 'Walk-In'
+                                ? 'Visiting'
                                 : lead.status === 'phone_deal'
-                                  ? 'RM 5,000'
-                                  : lead.status}
+                                  ? 'RM 5,000 deal'
+                                  : lead.status === 'rejected'
+                                    ? 'Not interested'
+                                    : lead.status.replace(/_/g, ' ')}
                           </span>
                         )}
                         <button
@@ -1029,10 +1027,10 @@ export function WindowsOS({
         <div className="flex h-full bg-[#181b21] text-slate-100 text-xs">
           <div className="w-48 bg-[#13161b] border-r border-white/10 p-2.5 space-y-1">
             {[
-              { id: 'system', label: 'System & Display', icon: Monitor },
-              { id: 'network', label: 'Network & VPN', icon: Wifi },
-              { id: 'accounts', label: 'Accounts & AD', icon: Shield },
-              { id: 'hdmi', label: 'Laptop & HDMI', icon: Laptop },
+              { id: 'system', label: 'System', icon: Monitor },
+              { id: 'network', label: 'Network & internet', icon: Wifi },
+              { id: 'accounts', label: 'Accounts', icon: Shield },
+              { id: 'hdmi', label: 'Display', icon: Laptop },
             ].map((t) => (
               <button
                 key={t.id}
@@ -1051,14 +1049,14 @@ export function WindowsOS({
           <div className="flex-1 p-5 overflow-y-auto space-y-4">
             {settingsTab === 'system' && (
               <>
-                <h3 className="text-base font-bold text-white">System & Display</h3>
+                <h3 className="text-base font-bold text-white">System</h3>
                 <div className="rounded-lg bg-white/5 border border-white/10 p-3.5 space-y-1.5">
                   <p className="font-semibold text-white">CAREERSIM-LAPTOP-014</p>
                   <p className="text-slate-400">Windows 11 Enterprise 24H2 · Intel Core Ultra 7 · 16 GB RAM</p>
                 </div>
                 <div className="space-y-2">
                   <label className="block font-medium text-slate-200">
-                    Screen Brightness: {brightness}%
+                    Brightness: {brightness}%
                   </label>
                   <input
                     type="range"
@@ -1070,7 +1068,7 @@ export function WindowsOS({
                   />
                 </div>
                 <div className="space-y-2">
-                  <p className="font-medium text-slate-200">Desktop Wallpaper</p>
+                  <p className="font-medium text-slate-200">Background</p>
                   <div className="grid grid-cols-2 gap-2">
                     {WALLPAPERS.map((wp) => (
                       <button
@@ -1092,11 +1090,11 @@ export function WindowsOS({
 
             {settingsTab === 'network' && (
               <>
-                <h3 className="text-base font-bold text-white">Network & Corporate VPN</h3>
+                <h3 className="text-base font-bold text-white">Network & internet</h3>
                 <div className="rounded-lg bg-white/5 border border-white/10 p-3.5 flex items-center justify-between">
                   <div>
-                    <p className="font-semibold text-white">Wi-Fi — CAREERSIM-CORP-5G</p>
-                    <p className="text-slate-400">IPv4: 10.42.8.14 · DNS: 10.42.0.10</p>
+                    <p className="font-semibold text-white">Wi-Fi</p>
+                    <p className="text-slate-400">CareerSim-Office</p>
                   </div>
                   <button
                     type="button"
@@ -1110,8 +1108,8 @@ export function WindowsOS({
                 </div>
                 <div className="rounded-lg bg-white/5 border border-white/10 p-3.5 flex items-center justify-between">
                   <div>
-                    <p className="font-semibold text-white">Corporate VPN — CAREERSIM-CORP-VPN</p>
-                    <p className="text-slate-400">Encrypted tunnel to dc01.careersim.corp</p>
+                    <p className="font-semibold text-white">VPN</p>
+                    <p className="text-slate-400">CareerSim office VPN</p>
                   </div>
                   <button
                     type="button"
@@ -1128,26 +1126,17 @@ export function WindowsOS({
 
             {settingsTab === 'accounts' && (
               <>
-                <h3 className="text-base font-bold text-white">Accounts & Active Directory</h3>
+                <h3 className="text-base font-bold text-white">Accounts</h3>
                 <div className="rounded-lg bg-white/5 border border-white/10 p-4 space-y-2">
-                  <p className="font-semibold text-sky-300">{domainAccount}</p>
-                  <p className="text-slate-300">Domain: <span className="font-mono">CAREERSIM.CORP</span> (Joined & Verified)</p>
-                  <p className="text-slate-300">Kerberos Ticket: <span className="text-emerald-300">Active (Valid 10h)</span></p>
-                  <p className="text-slate-300">Group Policy: <span className="font-mono">GPO-CareerSim-Intern</span></p>
-                  <div className="pt-2 flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => openApp('aduc')}
-                      className="px-3 py-1.5 rounded bg-sky-600 hover:bg-sky-500 text-white font-semibold cursor-pointer"
-                    >
-                      Open Active Directory Console
-                    </button>
+                  <p className="font-semibold text-white">{pcId === 'desk' ? 'Intern' : 'Alex Rivera'}</p>
+                  <p className="text-slate-400">{domainAccount} · Work account</p>
+                  <div className="pt-2">
                     <button
                       type="button"
                       onClick={() => onLockPc(pcId)}
                       className="px-3 py-1.5 rounded bg-white/10 hover:bg-white/20 text-white font-semibold cursor-pointer"
                     >
-                      Lock / Sign Out
+                      Sign out
                     </button>
                   </div>
                 </div>
@@ -1156,35 +1145,16 @@ export function WindowsOS({
 
             {settingsTab === 'hdmi' && (
               <>
-                <h3 className="text-base font-bold text-white">Laptop Portability & Meeting Room HDMI</h3>
-                <div className="rounded-lg bg-white/5 border border-white/10 p-4 space-y-3">
-                  <p className="text-slate-200">
-                    Current Location:{' '}
-                    <span className="font-bold text-amber-300">
-                      {laptopState === 'desk'
-                        ? 'Docked on Your Desk'
-                        : laptopState === 'carrying'
-                          ? 'Carrying in Your Hands (Walk to Left Meeting Room!)'
-                          : 'Plugged into Meeting Room HDMI Display'}
-                    </span>
+                <h3 className="text-base font-bold text-white">Display</h3>
+                <div className="rounded-lg bg-white/5 border border-white/10 p-4 space-y-1.5">
+                  <p className="font-semibold text-white">
+                    {laptopState === 'meeting_table' ? '2 displays' : '1 display'}
                   </p>
                   <p className="text-slate-400">
-                    Because desktop PCs cannot be carried, unplug your work laptop here to carry it into the Meeting Room and show your notes & findings on the big screen!
+                    {laptopState === 'meeting_table'
+                      ? 'Built-in screen and Meeting room screen (HDMI), duplicated'
+                      : 'Built-in screen. Plug in the meeting room HDMI cable to present.'}
                   </p>
-                  {pcId === 'desk' && (
-                    <button
-                      type="button"
-                      onClick={onPickUpLaptop}
-                      className="px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-semibold flex items-center gap-2 cursor-pointer"
-                    >
-                      <Laptop className="w-4 h-4" />
-                      <span>
-                        {laptopState === 'desk'
-                          ? 'Unplug & Carry Laptop to Meeting Room'
-                          : 'Put Laptop Back on Desk'}
-                      </span>
-                    </button>
-                  )}
                 </div>
               </>
             )}
@@ -1202,7 +1172,7 @@ export function WindowsOS({
               <Shield className="w-4 h-4 text-sky-400" />
               <span className="font-semibold">Active Directory Users and Computers — careersim.corp</span>
             </div>
-            <span className="text-[11px] text-emerald-300 font-mono">DC01 Online</span>
+            <span className="text-[11px] text-emerald-300">Connected</span>
           </div>
           <div className="flex flex-1 min-h-0">
             <div className="w-44 bg-[#12151b] border-r border-white/10 p-2 space-y-1">
@@ -1250,9 +1220,9 @@ export function WindowsOS({
               {adTab === 'computers' && (
                 <div className="space-y-2">
                   {[
-                    { name: 'CAREERSIM-LAPTOP-014', role: 'Your Portable Work Laptop', status: laptopState },
-                    { name: 'CAREERSIM-DESK-022', role: 'Sales Alex Side Workstation', status: 'Online' },
-                    { name: 'MEETING-HDMI-01', role: 'Glass Meeting Room 4K Wall Display', status: laptopState === 'meeting_table' ? 'Connected' : 'Waiting for HDMI' },
+                    { name: 'CAREERSIM-LAPTOP-014', role: 'Your work laptop', status: 'Online' },
+                    { name: 'CAREERSIM-DESK-022', role: "Alex's desktop", status: 'Online' },
+                    { name: 'MEETING-ROOM-01', role: 'Meeting room screen', status: laptopState === 'meeting_table' ? 'In use' : 'Idle' },
                   ].map((c) => (
                     <div key={c.name} className="p-2.5 rounded bg-white/5 border border-white/10 flex justify-between">
                       <div>
@@ -1269,7 +1239,7 @@ export function WindowsOS({
                   {['Domain Admins', 'Sales-Floor', 'Product-Analysts', 'HDMI-Presenters', 'VPN-Allowed'].map((g) => (
                     <div key={g} className="p-2.5 rounded bg-white/5 border border-white/10 flex justify-between">
                       <span className="font-semibold text-white">{g}</span>
-                      <span className="text-emerald-300">Active Directory Security Group</span>
+                      <span className="text-slate-400">Security group</span>
                     </div>
                   ))}
                 </div>
@@ -1301,7 +1271,7 @@ export function WindowsOS({
               type="text"
               value={cmdInput}
               onChange={(e) => setCmdInput(e.target.value)}
-              placeholder="Type help, whoami, ipconfig, dir, type notes.txt..."
+              aria-label="Command"
               className="flex-1 bg-transparent text-white focus:outline-none"
             />
           </form>
@@ -1309,98 +1279,90 @@ export function WindowsOS({
       );
     }
 
-    // --- MICROSOFT EDGE ---
-    if (win.app === 'edge') {
+    // --- COMPANY INTRANET ---
+    if (win.app === 'intranet') {
+      const minsLeft = Math.max(0, Math.ceil((memory.meetingDeadlineSeconds - memory.elapsedSeconds) / 60));
+      const pages = [
+        { id: 'home', label: 'Home' },
+        { id: 'it', label: 'IT help' },
+        { id: 'meeting', label: 'Meeting room guide' },
+      ] as const;
       return (
-        <div className="flex flex-col h-full bg-[#1b1e24] text-slate-100 text-xs">
-          <div className="flex items-center gap-2 px-3 py-2 bg-[#252932] border-b border-white/10">
-            <button
-              type="button"
-              onClick={() => {
-                setEdgeUrl('https://intranet.careersim.corp');
-                setEdgeInput('https://intranet.careersim.corp');
-              }}
-              className="p-1 rounded hover:bg-white/10 cursor-pointer"
-              aria-label="Reload page"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-            </button>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                setEdgeUrl(edgeInput);
-              }}
-              className="flex-1"
-            >
-              <input
-                type="text"
-                value={edgeInput}
-                onChange={(e) => setEdgeInput(e.target.value)}
-                className="w-full bg-[#13151a] border border-white/15 rounded-full px-3 py-1 text-xs text-slate-100 focus:outline-none focus:border-sky-400"
-              />
-            </form>
-          </div>
-          <div className="flex gap-2 px-3 py-1.5 bg-[#1f232b] border-b border-white/10 text-[11px]">
-            {[
-              { label: 'CareerSim Intranet', url: 'https://intranet.careersim.corp' },
-              { label: 'IT Helpdesk', url: 'https://it-helpdesk.careersim.corp' },
-              { label: 'Meeting HDMI Guide', url: 'https://meeting-room.careersim.corp' },
-            ].map((b) => (
+        <div className="flex h-full bg-[#1b1e24] text-slate-100 text-xs">
+          <nav aria-label="Intranet pages" className="w-44 bg-[#15171c] border-r border-white/10 p-2.5 space-y-1">
+            <div className="flex items-center gap-2 px-2 pb-2.5 mb-1 border-b border-white/10">
+              <Building2 className="w-4 h-4 text-cyan-300" />
+              <span className="font-semibold text-white">CareerSim</span>
+            </div>
+            {pages.map((pg) => (
               <button
-                key={b.url}
+                key={pg.id}
                 type="button"
-                onClick={() => {
-                  setEdgeUrl(b.url);
-                  setEdgeInput(b.url);
-                }}
-                className={`px-2 py-0.5 rounded cursor-pointer ${
-                  edgeUrl === b.url ? 'bg-sky-600 text-white' : 'bg-white/5 hover:bg-white/10 text-slate-300'
+                onClick={() => setIntranetPage(pg.id)}
+                aria-current={intranetPage === pg.id ? 'page' : undefined}
+                className={`w-full text-left px-2.5 py-1.5 rounded cursor-pointer ${
+                  intranetPage === pg.id ? 'bg-cyan-600/25 text-cyan-100 font-semibold' : 'hover:bg-white/5 text-slate-300'
                 }`}
               >
-                {b.label}
+                {pg.label}
               </button>
             ))}
-          </div>
-          <div className="flex-1 p-5 overflow-y-auto space-y-4">
-            {edgeUrl.includes('helpdesk') ? (
-              <div className="space-y-2">
-                <h3 className="text-base font-bold text-white">CareerSim IT Helpdesk</h3>
-                <p className="text-slate-300">Active Directory Status: <span className="text-emerald-300">Healthy</span></p>
-                <p className="text-slate-300">Phone Line Policy: Outbound calls are Voice-Only for real training.</p>
-                <p className="text-slate-300">Laptop Policy: Unplug your laptop from the desk to carry it to the Meeting Room!</p>
-              </div>
-            ) : edgeUrl.includes('meeting') ? (
-              <div className="space-y-2">
-                <h3 className="text-base font-bold text-white">How to Present in the Glass Meeting Room</h3>
-                <p className="text-slate-300">1. Write your findings & pitch notes in <span className="font-mono text-amber-300">notes.txt</span>.</p>
-                <p className="text-slate-300">2. Click <strong>Carry Laptop</strong> in the taskbar below to pick up your laptop.</p>
-                <p className="text-slate-300">3. Walk into the left glass Meeting Room using WASD (don&apos;t be late or Boss Richard will scold you!) and click the HDMI cable on the table to plug in.</p>
-              </div>
+          </nav>
+          <div className="flex-1 p-5 overflow-y-auto space-y-3 leading-relaxed">
+            {intranetPage === 'it' ? (
+              <>
+                <h3 className="text-base font-bold text-white">IT help</h3>
+                <p className="text-slate-300">Forgot your laptop password? It is in the handbook on your desk.</p>
+                <p className="text-slate-300">Speak clearly into your mic, or enable typing during calls in Notes.</p>
+                <p className="text-slate-300">Something not working? Message us in Teams under it-helpdesk.</p>
+              </>
+            ) : intranetPage === 'meeting' ? (
+              <>
+                <h3 className="text-base font-bold text-white">Presenting in the glass meeting room</h3>
+                <ol className="list-decimal pl-4 space-y-1.5 text-slate-300">
+                  <li>Put your points in <span className="font-mono text-amber-300">notes.txt</span> first. Your slides are made from it.</li>
+                  <li>Close your laptop and carry it to the glass meeting room.</li>
+                  <li>The HDMI cable is already plugged into the hub on the table. Pick up the loose end.</li>
+                  <li>Set your laptop on the table and plug the cable in. The screen comes on by itself.</li>
+                </ol>
+              </>
             ) : (
-              <div className="space-y-3">
-                <h3 className="text-lg font-bold text-white">Welcome to CareerSim Intranet</h3>
-                <p className="text-slate-300">
-                  Signed in as <span className="font-mono text-sky-300">{domainAccount}</span> · Today&apos;s Pitch Meeting is in 20 minutes.
-                </p>
+              <>
+                <h3 className="text-base font-bold text-white">Good morning</h3>
+                <div className="rounded-lg bg-amber-500/10 border border-amber-500/30 p-3">
+                  <p className="font-semibold text-amber-200">Pitch meeting in about {minsLeft} min</p>
+                  <p className="text-slate-300 mt-0.5">Glass meeting room, with Richard and Elena.</p>
+                </div>
                 <div className="grid grid-cols-2 gap-3">
+                  {memory.role === 'analyst' ? (
+                    <button
+                      type="button"
+                      onClick={() => openTextFileInNotepad('client_requests.txt')}
+                      className="p-3 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-left cursor-pointer"
+                    >
+                      <p className="font-semibold text-emerald-300">Client requests</p>
+                      <p className="text-slate-400 mt-0.5">From Alex in Sales</p>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => openApp('directory')}
+                      className="p-3 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-left cursor-pointer"
+                    >
+                      <p className="font-semibold text-sky-300">Phone List</p>
+                      <p className="text-slate-400 mt-0.5">Today's call list</p>
+                    </button>
+                  )}
                   <button
                     type="button"
-                    onClick={() => openTextFileInNotepad('client_requests.txt')}
+                    onClick={() => setIntranetPage('meeting')}
                     className="p-3 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-left cursor-pointer"
                   >
-                    <p className="font-semibold text-emerald-300">Read client_requests.txt</p>
-                    <p className="text-slate-400 mt-0.5">Bakery, Cafe & RM 5,000 Furniture</p>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openApp('directory')}
-                    className="p-3 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-left cursor-pointer"
-                  >
-                    <p className="font-semibold text-sky-300">Open 50-Number Directory</p>
-                    <p className="text-slate-400 mt-0.5">Batch 1 + Agency Batch 2</p>
+                    <p className="font-semibold text-cyan-300">Meeting room guide</p>
+                    <p className="text-slate-400 mt-0.5">How to plug in and present</p>
                   </button>
                 </div>
-              </div>
+              </>
             )}
           </div>
         </div>
@@ -1423,7 +1385,7 @@ export function WindowsOS({
                   teamsChannel === ch ? 'bg-indigo-600/35 text-indigo-200 font-semibold' : 'hover:bg-white/5 text-slate-300'
                 }`}
               >
-                # {ch}
+                {ch}
               </button>
             ))}
           </div>
@@ -1447,7 +1409,7 @@ export function WindowsOS({
                   ...prev,
                   [teamsChannel]: [
                     ...prev[teamsChannel],
-                    { from: 'You (Intern)', time: 'Now', text: teamsDraft.trim() },
+                    { from: 'You', time: 'Now', text: teamsDraft.trim() },
                   ],
                 }));
                 setTeamsDraft('');
@@ -1458,7 +1420,8 @@ export function WindowsOS({
                 type="text"
                 value={teamsDraft}
                 onChange={(e) => setTeamsDraft(e.target.value)}
-                placeholder={`Message #${teamsChannel}...`}
+                placeholder={`Message ${teamsChannel}`}
+                aria-label={`Message ${teamsChannel}`}
                 className="flex-1 bg-black/30 border border-white/15 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none"
               />
               <button
@@ -1479,20 +1442,20 @@ export function WindowsOS({
       return (
         <div className="flex flex-col h-full bg-[#171a21] text-slate-100 text-xs overflow-y-auto p-4 space-y-4">
           <form onSubmit={handleSaveCrm} className="rounded-lg bg-white/5 border border-white/10 p-3 space-y-2.5">
-            <h3 className="font-semibold text-sm text-white">Add Customer to CRM</h3>
+            <h3 className="font-semibold text-sm text-white">Add a lead</h3>
             <div className="grid grid-cols-2 gap-2">
               <input
                 type="text"
                 value={newClientName}
                 onChange={(e) => setNewClientName(e.target.value)}
-                placeholder="Shop / Client name (e.g. Sweet Crumb Bakery)"
+                placeholder="Shop or client name"
                 className="bg-black/35 border border-white/15 rounded px-2.5 py-1.5 text-white"
               />
               <input
                 type="text"
                 value={newBudget}
                 onChange={(e) => setNewBudget(e.target.value)}
-                placeholder="Budget / Deal (e.g. RM 5,000)"
+                placeholder="Budget or timeline"
                 className="bg-black/35 border border-white/15 rounded px-2.5 py-1.5 text-white"
               />
             </div>
@@ -1534,13 +1497,13 @@ export function WindowsOS({
                 type="submit"
                 className="ml-auto px-3 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-semibold cursor-pointer"
               >
-                Save Lead
+                Save
               </button>
             </div>
           </form>
 
           <div className="space-y-2">
-            <h4 className="font-semibold text-slate-300">Saved Leads ({memory.crmEntries.length})</h4>
+            <h4 className="font-semibold text-slate-300">Leads ({memory.crmEntries.length})</h4>
             {memory.crmEntries.map((c) => (
               <div key={c.id} className="rounded-lg bg-white/5 border border-white/10 p-3 flex justify-between gap-2">
                 <div>
@@ -1563,12 +1526,12 @@ export function WindowsOS({
           </div>
 
           <div className="space-y-1.5">
-            <h4 className="font-semibold text-slate-300">Pitch Summary</h4>
+            <h4 className="font-semibold text-slate-300">Summary for the meeting</h4>
             <textarea
               value={memory.salesSummaryReport}
               onChange={(e) => onUpdateSalesSummary(e.target.value)}
               rows={3}
-              placeholder="Write your short summary for the 20-minute pitch meeting..."
+              placeholder="A few lines on who is worth following up, and why"
               className="w-full bg-black/35 border border-white/15 rounded p-2.5 text-white resize-none"
             />
           </div>
@@ -1581,7 +1544,7 @@ export function WindowsOS({
       return (
         <div className="flex flex-col h-full bg-[#171a21] text-slate-100 text-xs overflow-y-auto p-4 space-y-3">
           <div className="flex items-center justify-between">
-            <h3 className="font-semibold text-sm text-white">Analysis & Pitch Slides</h3>
+            <h3 className="font-semibold text-sm text-white">Pitch Slides</h3>
             <button
               type="button"
               onClick={() => openTextFileInNotepad('client_requests.txt')}
@@ -1594,21 +1557,21 @@ export function WindowsOS({
             value={memory.techSpec.clientProblem}
             onChange={(e) => onUpdateTechSpec({ clientProblem: e.target.value })}
             rows={2}
-            placeholder="1. Client problems (Bakery, Cafe, RM 5,000 Furniture)..."
+            placeholder="1. What problem does each client have?"
             className="w-full bg-black/35 border border-white/15 rounded p-2.5 text-white resize-none"
           />
           <textarea
             value={memory.techSpec.proposedSolution}
             onChange={(e) => onUpdateTechSpec({ proposedSolution: e.target.value })}
             rows={2}
-            placeholder="2. Simple solution & main features..."
+            placeholder="2. What should we build or set up for them?"
             className="w-full bg-black/35 border border-white/15 rounded p-2.5 text-white resize-none"
           />
           <textarea
             value={memory.techSpec.technicalRequirements}
             onChange={(e) => onUpdateTechSpec({ technicalRequirements: e.target.value })}
             rows={2}
-            placeholder="3. Tricky stuff (bakery posters & ads for 100 regulars, cafe Wi-Fi & network boxes, condo lift check)..."
+            placeholder="3. What could go wrong, and what do we need to check first?"
             className="w-full bg-black/35 border border-white/15 rounded p-2.5 text-white resize-none"
           />
         </div>
@@ -1650,11 +1613,11 @@ export function WindowsOS({
       const minsLeft = Math.max(0, Math.ceil((memory.meetingDeadlineSeconds - memory.elapsedSeconds) / 60));
       return (
         <div className="p-4 bg-[#171a21] h-full text-slate-100 text-xs space-y-3">
-          <h3 className="text-sm font-bold text-white">Today&apos;s Company Schedule</h3>
+          <h3 className="text-sm font-bold text-white">Today</h3>
           <div className="rounded-lg bg-amber-500/15 border border-amber-500/35 p-3 space-y-1">
-            <p className="font-semibold text-amber-300">Pitch Meeting — Left Glass Room</p>
-            <p className="text-slate-200">Starts in ~{minsLeft} min(s) · Attendees: Boss Richard, Manager Elena, You</p>
-            <p className="text-slate-400">Remember to carry your laptop and plug in HDMI!</p>
+            <p className="font-semibold text-amber-300">Pitch meeting</p>
+            <p className="text-slate-200">In about {minsLeft} min · Glass meeting room</p>
+            <p className="text-slate-400">Richard, Elena, you</p>
           </div>
         </div>
       );
@@ -1663,7 +1626,7 @@ export function WindowsOS({
     // --- TASKS ---
     return (
       <div className="p-4 bg-[#171a21] h-full text-slate-100 text-xs space-y-2.5 overflow-y-auto">
-        <h3 className="text-sm font-bold text-white">CareerSim Shift Tasks</h3>
+        <h3 className="text-sm font-bold text-white">Today's tasks</h3>
         {tasks.map((t) => (
           <div key={t.id} className="flex items-start gap-2 p-2 rounded bg-white/5 border border-white/10">
             <CheckCircle2 className={`w-4 h-4 shrink-0 mt-0.5 ${t.completed ? 'text-emerald-400' : 'text-slate-500'}`} />
@@ -1677,7 +1640,7 @@ export function WindowsOS({
   return (
     <div
       role="dialog"
-      aria-label="Windows 11 Laptop OS"
+      aria-label="Your laptop"
       className="fixed inset-0 z-40 overflow-hidden select-none text-white"
       style={{
         background: currentWallpaper.bg,
@@ -1788,13 +1751,14 @@ export function WindowsOS({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search apps, files, Active Directory..."
+              placeholder="Search for apps and files"
+              aria-label="Search"
               className="flex-1 bg-transparent text-xs text-white focus:outline-none"
             />
           </div>
 
           <div className="grid grid-cols-4 gap-2">
-            {desktopIcons
+            {startItems
               .filter((d) => !searchQuery.trim() || d.label.toLowerCase().includes(searchQuery.toLowerCase()))
               .map((item) => (
                 <button
@@ -1812,7 +1776,7 @@ export function WindowsOS({
           <div className="pt-3 border-t border-white/10 flex items-center justify-between text-xs">
             <div className="flex items-center gap-2">
               <Shield className="w-4 h-4 text-sky-400" />
-              <span className="font-mono text-[11px] text-slate-300">{domainAccount}</span>
+              <span className="text-[11px] text-slate-300">{pcId === 'desk' ? 'Intern' : 'Alex Rivera'}</span>
             </div>
             <div className="flex items-center gap-1.5">
               <button
@@ -1822,42 +1786,42 @@ export function WindowsOS({
               >
                 Lock
               </button>
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-2.5 py-1 rounded bg-red-600/80 hover:bg-red-500 text-[11px] font-semibold cursor-pointer"
-              >
-                Close Laptop
-              </button>
             </div>
           </div>
         </div>
       )}
+
+      {/* Game controls, kept apart from the Windows taskbar */}
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="fixed top-3 right-3 z-[120] flex items-center gap-1.5 rounded-full bg-black/55 border border-white/15 p-1 shadow-lg"
+      >
+        {pcId === 'desk' && laptopState === 'desk' && (
+          <button
+            type="button"
+            onClick={onPickUpLaptop}
+            className="px-3 py-1 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+          >
+            <Laptop className="w-3.5 h-3.5" />
+            <span>Carry laptop</span>
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={onClose}
+          className="px-3 py-1 rounded-full bg-white/10 hover:bg-white/20 text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+        >
+          <X className="w-3.5 h-3.5" />
+          <span>Close laptop</span>
+        </button>
+      </div>
 
       {/* Windows 11 Taskbar */}
       <footer
         onClick={(e) => e.stopPropagation()}
         className="fixed bottom-0 inset-x-0 h-12 bg-[#14171f]/95 border-t border-white/15 px-3 flex items-center justify-between z-[110]"
       >
-        <div className="flex items-center gap-2">
-          {pcId === 'desk' && (
-            <button
-              type="button"
-              onClick={onPickUpLaptop}
-              className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
-            >
-              <Laptop className="w-3.5 h-3.5" />
-              <span>{laptopState === 'desk' ? 'Carry Laptop' : 'Laptop Carried'}</span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-medium cursor-pointer"
-          >
-            Back to Office
-          </button>
-        </div>
+        <div className="w-24 shrink-0" aria-hidden="true" />
 
         {/* Center Start + Open/Minimized Window Tabs */}
         <div className="flex items-center gap-1.5 overflow-x-auto max-w-[55vw]">
@@ -1900,7 +1864,7 @@ export function WindowsOS({
               openApp('settings');
             }}
             className="flex items-center gap-1.5 px-2 py-1 rounded hover:bg-white/10 cursor-pointer"
-            title="Network & VPN"
+            title="Network"
           >
             <Wifi className={`w-3.5 h-3.5 ${wifiOn ? 'text-sky-300' : 'text-slate-500'}`} />
             <span className="hidden sm:inline font-mono text-[10px]">
@@ -1911,15 +1875,17 @@ export function WindowsOS({
             type="button"
             onClick={() => openApp('tasks')}
             className="p-1 rounded hover:bg-white/10 cursor-pointer"
-            aria-label="Open Tasks"
+            aria-label="Today's tasks"
           >
             <ClipboardList className="w-3.5 h-3.5 text-amber-300" />
           </button>
           <div className="text-right leading-tight font-mono text-[10px]">
-            <div>DAY 1</div>
-            <div className="text-slate-400">
-              {Math.max(0, Math.floor((memory.meetingDeadlineSeconds - memory.elapsedSeconds) / 60))}m left
-            </div>
+            <div>{(() => {
+              const mins = 9 * 60 + Math.floor(memory.elapsedSeconds / 60);
+              const h = Math.floor(mins / 60);
+              return `${((h + 11) % 12) + 1}:${String(mins % 60).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+            })()}</div>
+            <div className="text-slate-400">Day 1</div>
           </div>
         </div>
       </footer>

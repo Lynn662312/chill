@@ -4,24 +4,24 @@ export async function generateStructuredJson(params: {
   systemInstruction: string;
   schemaName: string;
   responseSchema: Record<string, unknown>;
-}): Promise<string> {
-  const key = process.env.OPENAI_API_KEY?.trim();
+}, env: NodeJS.ProcessEnv = process.env, requestFetch: typeof fetch = fetch): Promise<string> {
+  const key = env.OPENAI_API_KEY?.trim();
   if (!key) throw new Error('OPENAI_API_KEY is missing.');
   const body = JSON.stringify({
-    model: process.env.OPENAI_MODEL?.trim() || 'gpt-5.4-mini',
+    model: env.OPENAI_MODEL?.trim() || 'gpt-5.4-mini',
     store: false,
     instructions: params.systemInstruction,
     input: params.contents,
     text: { format: { type: 'json_schema', name: params.schemaName, strict: true, schema: params.responseSchema } },
   });
   for (let attempt = 0; ; attempt++) {
-    const response = await fetch('https://api.openai.com/v1/responses', {
+    const response = await requestFetch('https://api.openai.com/v1/responses', {
       method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-      body, signal: AbortSignal.timeout(30000),
+      body, signal: AbortSignal.timeout(8000),
     });
     if (!response.ok) {
       await response.body?.cancel();
-      if (attempt === 0 && [502, 503, 504].includes(response.status)) {
+      if (attempt === 0 && [429, 502, 503, 504].includes(response.status)) {
         await new Promise(resolve => setTimeout(resolve, 400));
         continue;
       }

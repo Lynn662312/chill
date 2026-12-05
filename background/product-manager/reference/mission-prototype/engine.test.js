@@ -1,6 +1,6 @@
 ﻿import test from 'node:test';
 import assert from 'node:assert/strict';
-import {initialState,transition,restore,score} from '../src/engine.js';
+import {initialState,transition,restore,score} from './engine.js';
 const act=(s,a)=>transition(s,a).state;
 function researched(){let s=act(initialState(),{type:'brief'});for(const id of ['capacity','funnel','customer'])s=act(s,{type:'evidence',id});return s;}
 test('prerequisites cannot be skipped and evidence awards are unique',()=>{

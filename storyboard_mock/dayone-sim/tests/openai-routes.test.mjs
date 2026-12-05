@@ -5,13 +5,14 @@ import { createSimulationApp } from '../server.ts';
 import { createInitialMemory } from '../src/logic/simulationRules.ts';
 
 test('the deployed API uses OpenAI for dialogue, meeting questions and active shifts', async t => {
-  const keys = ['NODE_ENV','OPENAI_API_KEY','OPENAI_MODEL'];
+  const keys = ['NODE_ENV','AI_PROVIDER','OPENAI_API_KEY','OPENAI_MODEL'];
   const previous = keys.map(k => process.env[k]);
   t.after(() => keys.forEach((k,i) => {
     if (previous[i] === undefined) delete process.env[k];
     else process.env[k]=previous[i];
   }));
   process.env.NODE_ENV='production';
+  process.env.AI_PROVIDER='openai';
   process.env.OPENAI_API_KEY='local-test-key';
   process.env.OPENAI_MODEL='test-model';
   const requests=[];
@@ -42,7 +43,10 @@ test('the deployed API uses OpenAI for dialogue, meeting questions and active sh
   const base='http://127.0.0.1:'+server.address().port;
   const post=async (route,body) => http(base+route,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const memory=createInitialMemory('sales');
-  assert.deepEqual(await (await http(base+'/api/health')).json(),{ok:true,hasApiKey:true,provider:'openai'});
+  const health = await (await http(base+'/api/health')).json();
+  assert.equal(health.ok, true);
+  assert.equal(health.hasApiKey, true);
+  assert.equal(health.provider, 'openai');
   assert.equal((await (await post('/api/evaluate',{memory})).json()).overallScore,0);
   assert.equal(requests.length,0);
   const npc=await (await post('/api/npc/respond',{characterId:'manager',userMessage:'Where do I start?',memory})).json();
@@ -57,7 +61,7 @@ test('the deployed API uses OpenAI for dialogue, meeting questions and active sh
   delete process.env.OPENAI_API_KEY;
   assert.equal((await (await http(base+'/api/health')).json()).hasApiKey,false);
   const error=await post('/api/npc/respond',{characterId:'manager',memory});
-  assert.equal(error.status,502);
-  assert.match((await error.json()).error,/OpenAI API key/);
+  assert.equal(error.status,200);
+  assert.equal((await error.json()).fallback,true);
   assert.equal(requests.length,3);
 });

@@ -1,80 +1,268 @@
 // Run against the integrated Express app (dev or production) with the background project's browser tooling.
+// Every action uses mouse and keyboard input. The player walks to each object (2.2 m reach); nothing teleports.
 import assert from 'node:assert/strict';
 import { launch } from './browser.mjs';
 
 const baseUrl = process.env.SHIFT_URL || 'http://127.0.0.1:3000';
+const REACH = 2.2;
 const shifts = [
   { role: 'sales', button: 'Become a Sales', office: 'BeliFlow Sales office', models: ['sales-shell','reception','product_samples','deal_bell'],
-    desk: [-5.57, 1.8], meetingCamera: [-5.43, -8.01], lounge: [['a','x',-9.55],['s','z',11.02]], route: [['a', 'x', -7.38], ['w', 'z', -2.73], ['d', 'x', -6.35]] },
+    cast: { must: ['boss', 'manager'], never: ['mock_sales'] },
+    lounge: [['s','z',1.8],['a','x',-9.55],['s','z',11.02]], route: [['s', 'z', 1.8], ['a', 'x', -7.38], ['w', 'z', -2.73], ['d', 'x', -6.35]] },
   { role: 'analyst', button: 'Become a Product Analyst', office: 'BeliFlow Product Manager studio', models: ['studio-shell','monitor','hi3d-modern-office-building-3d-miniature-model-allparts-20261205-184735'],
-    desk: [-0.67, 2.5], meetingCamera: [-3.82, -0.56], lounge: [['s','z',5.77],['d','x',9.26],['w','z',1.1],['d','x',10.8]], route: [['a', 'x', -3.1]] },
+    cast: { must: ['boss', 'manager', 'mock_sales', 'customer_handicraft', 'customer_cafe'], never: [] },
+    lounge: [['s','z',2.5],['a','x',-0.67],['s','z',5.77],['d','x',9.26],['w','z',1.1],['d','x',10.8]], route: [['s', 'z', 2.5], ['a', 'x', -3.1]] },
 ];
 
-// Observe the rendered scene to locate the real meshes. All actions below use mouse and keyboard input.
+// Observe the rendered scene to locate the real meshes, and record the avatar every frame
+// so the test can prove the player never jumps.
 function observeScene() {
   const observer = new EventTarget();
   window.__THREE_DEVTOOLS__ = observer;
+  window.avatarTrack = { last: null, maxStep: 0, frames: 0 };
   observer.addEventListener('observe', event => {
     const renderer = event.detail;
     if (!renderer.isWebGLRenderer) return;
     const render = renderer.render;
     renderer.render = function (scene, camera) {
       const result = render.call(this, scene, camera);
-      if (scene.getObjectByName('player_avatar')) window.shiftFrame = { scene, camera };
+      const avatar = scene.getObjectByName('player_avatar');
+      if (avatar) {
+        window.shiftFrame = { scene, camera };
+        const t = window.avatarTrack;
+        const p = avatar.position;
+        if (t.last) t.maxStep = Math.max(t.maxStep, Math.hypot(p.x - t.last.x, p.z - t.last.z));
+        t.last = { x: p.x, z: p.z };
+        t.frames++;
+      }
       return result;
     };
   });
 }
 
-async function clickProp(page, target, label) {
-  const position = await page.waitForFunction(({ target, label }) => {
-    const { scene, camera } = window.shiftFrame;
-    let point;
-    scene.traverseVisible(object => {
-      if (point || object.userData.interactType !== target || (label && object.userData.label !== label)) return;
-      const projected = object.getWorldPosition(camera.position.clone()).project(camera);
-      const x = (projected.x + 1) * innerWidth / 2;
-      const y = (1 - projected.y) * innerHeight / 2;
-      if (projected.z > 0 && projected.z < 1 && document.elementFromPoint(x, y)?.tagName === 'CANVAS') point = { x, y };
-    });
-    return point;
-  }, { target, label });
-  const { x, y } = await position.jsonValue();
-  await page.mouse.click(x, y);
+const resetTrack = page => page.evaluate(() => { window.avatarTrack = { last: null, maxStep: 0, frames: 0 }; });
+async function assertNoTeleport(page, where) {
+  const t = await page.evaluate(() => window.avatarTrack);
+  assert.ok(t.frames > 10, 'avatar was tracked');
+  // Walking speed is 3.1 m/s with a 0.18 s frame cap, so one frame never covers more than ~0.56 m.
+  assert.ok(t.maxStep < 0.6, `${where}: avatar jumped ${t.maxStep.toFixed(2)} m in one frame`);
 }
 
-function waitForCamera(page, [x, z]) {
-  return page.waitForFunction(({ x, z }) => {
-    const pos = window.shiftFrame.camera.position;
-    return Math.hypot(pos.x - x, pos.z - z) < 0.05;
-  }, { x, z });
+// Screen point of a visible interactable, plus its floor distance from the avatar.
+function findProp(page, target, label, timeout = 30000) {
+  return page.waitForFunction(({ target, label }) => {
+    const { scene, camera } = window.shiftFrame;
+    const avatar = scene.getObjectByName('player_avatar').position;
+    let hit;
+    scene.traverseVisible(object => {
+      if (hit || object.userData.interactType !== target || (label && object.userData.label !== label)) return;
+      const world = object.getWorldPosition(camera.position.clone());
+      const projected = world.clone().project(camera);
+      const x = (projected.x + 1) * innerWidth / 2;
+      const y = (1 - projected.y) * innerHeight / 2;
+      if (projected.z > 0 && projected.z < 1 && document.elementFromPoint(x, y)?.tagName === 'CANVAS') {
+        hit = { x, y, distance: Math.hypot(world.x - avatar.x, world.z - avatar.z) };
+      }
+    });
+    return hit;
+  }, { target, label }, { timeout }).then(handle => handle.jsonValue());
+}
+
+// Nearest visible matching object, whether or not it is on screen.
+function propBearing(page, target, label) {
+  return page.evaluate(({ target, label }) => {
+    const { scene } = window.shiftFrame;
+    const a = scene.getObjectByName('player_avatar').position;
+    let best = null;
+    scene.traverseVisible(o => {
+      if (o.userData.interactType !== target || (label && o.userData.label !== label)) return;
+      const w = o.getWorldPosition(a.clone());
+      const distance = Math.hypot(w.x - a.x, w.z - a.z);
+      if (!best || distance < best.distance) best = { distance, yaw: Math.atan2(-(w.x - a.x), -(w.z - a.z)) };
+    });
+    return best;
+  }, { target, label });
+}
+
+async function clickProp(page, target, label) {
+  // Like a player: step closer if needed, turn to look at it, then click.
+  if ((await propBearing(page, target, label)).distance > REACH - 0.2) await walkUpTo(page, target, REACH - 0.35, label);
+  if (!await findProp(page, target, label, 1500).then(() => true, () => false)) {
+    await faceYaw(page, (await propBearing(page, target, label)).yaw);
+  }
+  const { x, y, distance } = await findProp(page, target, label);
+  assert.ok(distance <= REACH + 0.4, `${target} clicked from ${distance.toFixed(2)} m`);
+  await page.mouse.click(x, y);
+  if (process.env.DEBUG_PLAYTHROUGH) {
+    await page.waitForTimeout(400);
+    const toast = await page.locator('[role="status"], .fixed.bottom-24').allInnerTexts();
+    console.log(`  clicked ${target} at ${distance.toFixed(2)} m`, toast.join(' | ').slice(0, 200));
+  }
+}
+
+// Click things on screen that are clearly out of reach: nothing may open, and an unblocked
+// one shows the walk-closer hint. (A far object behind a wall simply takes no click.)
+async function clickFarPropIsRefused(page) {
+  const candidates = await page.evaluate(reach => {
+    const { scene, camera } = window.shiftFrame;
+    const avatar = scene.getObjectByName('player_avatar').position;
+    const out = [];
+    scene.traverseVisible(object => {
+      if (!object.userData.interactType) return;
+      const world = object.getWorldPosition(camera.position.clone());
+      const distance = Math.hypot(world.x - avatar.x, world.z - avatar.z);
+      if (distance < reach + 1.2) return;
+      const projected = world.clone().project(camera);
+      const x = (projected.x + 1) * innerWidth / 2;
+      const y = (1 - projected.y) * innerHeight / 2;
+      if (projected.z > 0 && projected.z < 1 && Math.abs(projected.x) < .9 && Math.abs(projected.y) < .9
+        && document.elementFromPoint(x, y)?.tagName === 'CANVAS') out.push({ x, y, type: object.userData.interactType, distance });
+    });
+    return out;
+  }, REACH);
+  const dialogsBefore = await page.getByRole('dialog').count();
+  for (const far of candidates) {
+    // Only click when the hover hint confirms the pointer is on a far object (not a nearer prop in front).
+    await page.mouse.move(far.x, far.y);
+    const farHover = await page.getByText('· walk closer').first().waitFor({ timeout: 600 }).then(() => true, () => false);
+    if (!farHover) continue;
+    await page.mouse.click(far.x, far.y);
+    const hinted = await page.getByText(/Walk closer to (use it|talk)/).first().waitFor({ timeout: 1500 }).then(() => true, () => false);
+    assert.equal(await page.getByRole('dialog').count(), dialogsBefore, `far ${far.type} must not open anything`);
+    assert.ok(hinted, `far ${far.type} shows a walk-closer hint`);
+    return far;
+  }
+  return null;
+}
+
+async function setView(page, view) {
+  const visible = () => page.evaluate(() => window.shiftFrame.scene.getObjectByName('player_avatar').visible);
+  if ((await visible()) !== (view === 'third')) await page.getByRole('button', { name: 'Switch 1st or 3rd person view' }).click();
+  await page.waitForFunction(third => window.shiftFrame.scene.getObjectByName('player_avatar').visible === third, view === 'third');
+}
+
+// The camera follows the player in both views: never a cut to a fixed room camera.
+async function assertCameraFollows(page, view) {
+  await page.waitForTimeout(800);
+  const gap = await page.evaluate(() => {
+    const { scene, camera } = window.shiftFrame;
+    const p = scene.getObjectByName('player_avatar').position;
+    return Math.hypot(camera.position.x - p.x, camera.position.z - p.z);
+  });
+  assert.ok(view === 'first' ? gap < 0.5 : gap > 0.8 && gap < 3.2, `${view}-person camera is ${gap.toFixed(2)} m from the player`);
+}
+
+// The routes below are in world axes, so face north (yaw 0) first: drag the view like a player.
+async function faceNorth(page) { return faceYaw(page, 0); }
+
+async function faceYaw(page, desired) {
+  for (let i = 0; i < 60; i++) { // controls are locked while an opening line plays, so keep trying
+    const yaw = await page.evaluate(desired => {
+      const y = window.shiftFrame.scene.getObjectByName('player_avatar').rotation.y - Math.PI - desired;
+      return Math.atan2(Math.sin(y), Math.cos(y));
+    }, desired);
+    if (process.env.DEBUG_PLAYTHROUGH && i % 6 === 5) console.log("  yaw residual", yaw.toFixed(4));
+    if (Math.abs(yaw) < 0.005) return; // one pixel of drag is 0.0045 rad
+    const dx = yaw / 0.0045;
+    const x0 = 576 - Math.max(-400, Math.min(400, dx)) / 2, y0 = 430;
+    await page.mouse.move(x0, y0);
+    await page.mouse.down();
+    const span = Math.max(-400, Math.min(400, dx));
+    // Swing out 30 px and back so even a one-pixel correction is a drag, never a click on a prop.
+    await page.mouse.move(x0 + 15, y0, { steps: 2 });
+    await page.mouse.move(x0 + 30, y0, { steps: 2 });
+    await page.mouse.move(x0 + span, y0, { steps: Math.max(2, Math.ceil(Math.abs(span - 30) / 20)) });
+    await page.mouse.up();
+    await page.waitForTimeout(250);
+  }
+  if (process.env.DEBUG_SHOT) await page.screenshot({ path: process.env.DEBUG_SHOT });
+  throw new Error('Could not turn to yaw ' + desired.toFixed(2));
 }
 
 async function walkRoute(page, route) {
-  if (!await page.evaluate(() => window.shiftFrame.scene.getObjectByName('player_avatar').visible)) {
-    await page.getByRole('button', { name: 'Switch 1st or 3rd person view' }).click();
-  }
-  await page.waitForFunction(() => window.shiftFrame.scene.getObjectByName('player_avatar').visible);
+  await faceNorth(page);
+  const where = () => page.evaluate(() => window.shiftFrame.scene.getObjectByName('player_avatar').position.toArray());
   for (const [key, axis, target] of route) {
     const sign = key === 'd' || key === 's' ? 1 : -1;
-    await page.keyboard.down(key);
-    try {
-      await page.waitForFunction(({ sign, axis, target }) =>
-        sign * window.shiftFrame.scene.getObjectByName('player_avatar').position[axis] >= sign * target, { sign, axis, target }, {timeout:60000});
-    } catch (error) {
-      const position = await page.evaluate(() => window.shiftFrame.scene.getObjectByName('player_avatar').position.toArray());
-      throw new Error('Walking ' + key + ' to ' + axis + '=' + target + ' stopped at ' + position.join(', '), {cause:error});
-    } finally {
-      await page.keyboard.up(key);
+    const index = { x: 0, z: 2 }[axis];
+    const remaining = async () => sign * (target - (await where())[index]);
+    // Hold the key for the long stretch, then tap so the player stops at the waypoint (doorways are narrow).
+    if (await remaining() > 0.7) {
+      await page.keyboard.down(key);
+      try {
+        await page.waitForFunction(({ sign, axis, target }) =>
+          sign * (target - window.shiftFrame.scene.getObjectByName('player_avatar').position[axis]) <= 0.7, { sign, axis, target }, {timeout:60000});
+      } catch (error) {
+        throw new Error('Walking ' + key + ' to ' + axis + '=' + target + ' stopped at ' + (await where()).join(', '), {cause:error});
+      } finally {
+        await page.keyboard.up(key);
+      }
     }
+    for (let tap = 0; (await remaining()) > 0; tap++) {
+      if (tap > 40) throw new Error('Walking ' + key + ' to ' + axis + '=' + target + ' stopped at ' + (await where()).join(', '));
+      await page.keyboard.down(key);
+      await page.waitForTimeout(60);
+      await page.keyboard.up(key);
+      await page.waitForTimeout(30);
+    }
+    if (process.env.DEBUG_PLAYTHROUGH) console.log('  walked', key, axis, target, (await where()).map(v => v.toFixed(2)).join(','),
+      'yaw', (await page.evaluate(() => window.shiftFrame.scene.getObjectByName('player_avatar').rotation.y - Math.PI)).toFixed(3));
   }
 }
 
-async function walkToDoor(page, route) {
-  await walkRoute(page, route);
-  await page.keyboard.down('w');
-  try { await page.getByRole('button', { name: 'Back to Desk' }).waitFor(); }
-  finally { await page.keyboard.up('w'); }
+const opposite = key => ({ w: 's', s: 'w', a: 'd', d: 'a' })[key];
+
+// Walk toward an interactable with WASD until it is comfortably within reach.
+async function walkUpTo(page, target, stopAt = 1.7, label) {
+  let stuck = 0, last = Infinity, sidestep = 0, closest = Infinity;
+  for (let i = 0; i < 160; i++) {
+    const step = await page.evaluate(({ target, label }) => {
+      const { scene } = window.shiftFrame;
+      const avatar = scene.getObjectByName('player_avatar');
+      let world = null, best = Infinity;
+      scene.traverseVisible(object => {
+        if (object.userData.interactType !== target || (label && object.userData.label !== label)) return;
+        const w = object.getWorldPosition(avatar.position.clone());
+        const d = Math.hypot(w.x - avatar.position.x, w.z - avatar.position.z);
+        if (d < best) { best = d; world = w; }
+      });
+      const dx = world.x - avatar.position.x, dz = world.z - avatar.position.z;
+      const yaw = avatar.rotation.y - Math.PI;
+      const forward = dx * -Math.sin(yaw) + dz * -Math.cos(yaw);
+      const right = dx * Math.cos(yaw) + dz * -Math.sin(yaw);
+      return { distance: Math.hypot(dx, dz), forward, right };
+    }, { target, label });
+    if (step.distance <= stopAt) return step.distance;
+    closest = Math.min(closest, step.distance);
+    stuck = step.distance > last - 0.02 ? stuck + 1 : 0;
+    last = step.distance;
+    if (stuck >= 3) { sidestep = (sidestep + 1) % 4; stuck = 0; } else if (stuck === 0 && sidestep === 3) sidestep = 0;
+    const byForward = Math.abs(step.forward) >= Math.abs(step.right);
+    const primary = byForward ? (step.forward > 0 ? 'w' : 's') : (step.right > 0 ? 'd' : 'a');
+    const alternate = byForward ? (step.right > 0 ? 'd' : 'a') : (step.forward > 0 ? 'w' : 's');
+    // Blocked: slide sideways around the obstacle (both directions in turn), then retry.
+    const key = sidestep === 0 ? primary : sidestep === 1 ? alternate : sidestep === 2 ? opposite(alternate) : primary;
+    await page.keyboard.down(key);
+    await page.waitForTimeout(sidestep ? 380 : 140);
+    await page.keyboard.up(key);
+  }
+  // Furniture can stop us short; anything inside reach is still fine for a player.
+  if (last <= REACH - 0.1) return last;
+  throw new Error(`Could not walk up to ${target} (closest ${closest.toFixed(2)} m)`);
+}
+
+async function rosterOf(page) {
+  return page.evaluate(() => {
+    const ids = new Set();
+    window.shiftFrame.scene.traverseVisible(object => {
+      if (object.userData.interactType === 'character') ids.add(object.userData.characterId);
+    });
+    return [...ids].sort();
+  });
+}
+
+async function objective(page) {
+  return page.getByTestId('objective-guide').getAttribute('data-objective');
 }
 
 const browser = await launch();
@@ -83,12 +271,14 @@ try {
     const page = await browser.newPage({ viewport: { width: 1152, height: 768 } });
     page.setDefaultTimeout(30000);
     const errors = [];
+    const npcRequests = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.addInitScript(observeScene);
     // The zero-activity evaluation uses the real server. NPC audio does not need a paid provider in this test.
-    await page.route('**/api/npc/respond', route => route.fulfill({
-      json: { spokenResponse: 'Welcome to the office.', action: 'stay', emotion: 'neutral' },
-    }));
+    await page.route('**/api/npc/respond', route => {
+      npcRequests.push(route.request().postDataJSON());
+      return route.fulfill({ json: { spokenResponse: 'Welcome to the office.', action: 'stay', emotion: 'neutral' } });
+    });
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
     await page.getByRole('button', { name: shift.button, exact: true }).click();
     await page.getByTestId('office-canvas-mount').locator('canvas[aria-label="' + shift.office + '"]').waitFor();
@@ -101,36 +291,74 @@ try {
         && [...expected,'player-workstation','telephone','laptop','hdmi-loose','presentation-display','armchair','smartphone','handbook','planning-board'].every(id => models.has(id));
     }, shift);
     assert.equal(await page.getByText('Some office models could not load.').count(), 0);
-    await waitForCamera(page, shift.desk);
+    await page.waitForTimeout(1500);
+    await resetTrack(page);
+
+    // Role roster: fake procedural characters only, and never a second Sales Alex in Sales mode.
+    const cast = await rosterOf(page);
+    for (const id of shift.cast.must) assert.ok(cast.includes(id), `${shift.role}: ${id} missing from ${cast}`);
+    for (const id of shift.cast.never) assert.ok(!cast.includes(id), `${shift.role}: ${id} must not appear`);
+
+    // One objective at a time, starting with the handbook.
+    assert.equal(await objective(page), 'read_handbook');
+    await setView(page, 'first');
+    const refused = await clickFarPropIsRefused(page);
+    if (refused) console.log(`  far ${refused.type} at ${refused.distance.toFixed(1)} m was refused`);
+
+    await clickProp(page, 'handbook');
+    await page.getByRole('button', { name: 'Close handbook' }).click();
+    await page.waitForFunction(() => document.querySelector('[data-testid="objective-guide"]')?.dataset.objective === 'unlock_laptop');
+
     await clickProp(page, 'mobile_phone');
-    await page.getByRole('button', { name: 'Android Notes', exact: true }).click();
-    await page.getByLabel('Android synced notes').fill('Check the delivery date');
+    await page.getByRole('button', { name: 'Notes', exact: true }).first().click();
+    await page.getByLabel('Notes', { exact: true }).fill('Check the delivery date');
     await page.getByRole('button', {name: 'Put phone away'}).click();
     await page.getByRole('button', {name: 'Toggle notes'}).click();
     assert.equal(await page.getByLabel('Your notes').inputValue(), 'Check the delivery date');
     await page.getByLabel('Your notes').fill('');
     await page.getByRole('button', {name: 'Close notes'}).click();
-    await waitForCamera(page, shift.desk);
-    await clickProp(page, 'handbook');
-    await page.getByRole('button', { name: 'Dismiss handbook' }).click();
+
     await clickProp(page, 'phone');
     await page.getByLabel('Enter phone number to dial').fill('555-0100');
     await page.getByRole('button', { name: 'Put down desk phone' }).click();
-    await waitForCamera(page, shift.desk);
-    await clickProp(page, 'pc_desk', 'Work Laptop (Open / Carry)');
+
+    await clickProp(page, 'pc_desk', 'Work laptop');
     await page.getByLabel('Windows password').fill('careersim2026');
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-    await page.getByRole('button', { name: 'Carry Laptop', exact: true }).click();
+    await page.getByRole('button', { name: 'Carry laptop', exact: true }).click();
     await page.waitForSelector('[data-laptop="carrying"]');
-    await walkToDoor(page, shift.route);
-    await waitForCamera(page, shift.meetingCamera);
+    assert.equal(await objective(page), 'take_hdmi');
+
+    // Walk (third person) into the glass meeting room. The camera keeps following the player.
+    await setView(page, 'third');
+    await walkRoute(page, shift.route);
+    await page.keyboard.down('w');
+    try { await page.getByText('Pick up the HDMI cable on the table.').waitFor(); }
+    finally { await page.keyboard.up('w'); }
+    await page.waitForTimeout(400);
+    await assertCameraFollows(page, 'third');
+
+    await walkUpTo(page, 'meeting_hdmi', 1.95);
     await clickProp(page, 'meeting_hdmi');
+    await page.getByText('Now click the table to set your laptop down').waitFor();
+    assert.equal(await objective(page), 'plug_hdmi');
+    await clickProp(page, 'meeting_table');
     await page.waitForSelector('[data-laptop="meeting_table"]');
+    assert.equal(await objective(page), 'pitch');
+    // One end of the cable stays in the hub; the loose connector is no longer lying on the table.
+    await page.waitForFunction(() => {
+      let looseVisible = false;
+      window.shiftFrame.scene.traverseVisible(o => { if (o.userData.interactType === 'meeting_hdmi') looseVisible = true; });
+      return !looseVisible;
+    }, null, { timeout: 3000 });
+    await assertNoTeleport(page, shift.role + ' walk to meeting');
+
     await page.getByRole('button', { name: 'Next slide' }).click();
     await page.getByRole('button', { name: 'End Day' }).click();
-    const reportPromise = page.waitForResponse(response => response.url().endsWith('/api/evaluate'));
+    const reportPromise = page.waitForResponse(response => response.url().endsWith('/api/evaluate'), { timeout: 120000 });
     await page.getByRole('button', { name: 'Finalize Score', exact: true }).click();
-    assert.equal((await (await reportPromise).json()).overallScore, 0);
+    const evaluation = await (await reportPromise).json();
+    assert.equal(evaluation.overallScore, 0, JSON.stringify(evaluation).slice(0, 300));
     await page.getByRole('button', { name: /Try (Sales Executive|Product Analyst)/i }).click();
     await page.waitForFunction(role => {
       const office = document.querySelector('[data-state="office"]');
@@ -139,9 +367,29 @@ try {
     const next = shifts.find(other => other.role !== shift.role);
     await page.waitForFunction(office => document.querySelector('canvas[aria-label]')?.getAttribute('aria-label') === office
       && document.querySelector('[data-testid="office-canvas-mount"]')?.getAttribute('aria-busy') === 'false', next.office);
-    // End the second shift in the new wing, past the old exterior wall.
-    await waitForCamera(page,next.desk);
-    await walkRoute(page,next.lounge);
+    await page.waitForTimeout(1500);
+    const nextCast = await rosterOf(page);
+    for (const id of next.cast.never) assert.ok(!nextCast.includes(id), `${next.role}: ${id} must not appear after switching`);
+    // (Second shift, so the scored first shift stays zero-activity.) Speech goes to whoever can hear you; the request carries the room geometry for the backend.
+    await page.getByPlaceholder('Say or type something…').fill('Hello, good morning');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(600);
+    // Leave the chat box so WASD walks again.
+    await page.evaluate(() => document.activeElement?.blur());
+    if (npcRequests.length) {
+      const { space } = npcRequests.at(-1);
+      assert.ok(space && Number.isFinite(space.userPos.x) && space.npcs.length > 0 && space.wallOccluders.length > 0, 'conversation space sent');
+      assert.ok(space.wallOccluders.every(w => w.kind !== 'door' || w.open === true), 'door gaps never block speech');
+    } else {
+      await page.getByText(/Walk closer to someone/).first().waitFor();
+    }
+
+    // End the second shift in the new wing, walking in first person.
+    await resetTrack(page);
+    await setView(page, 'first');
+    await walkRoute(page, next.lounge);
+    await assertCameraFollows(page, 'first');
+    await assertNoTeleport(page, next.role + ' first-person walk');
     assert.deepEqual(errors, []);
     console.log(shift.office + ' passed');
     await page.close();

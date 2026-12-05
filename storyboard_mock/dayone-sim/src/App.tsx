@@ -17,6 +17,10 @@ import { AndroidPhone } from './components/AndroidPhone';
 import { CareerSelect } from './components/CareerSelect';
 import { DeskPhoneHUD } from './components/DeskPhoneHUD';
 import { EvaluationReportView } from './components/EvaluationReportView';
+import { LearningJournal } from './components/LearningJournal';
+import { LEARN_CARDS, trackMemoryChange } from './logic/simulationEvents';
+import { SessionScope } from './logic/sessionScope';
+import { fallbackNpc, fallbackMeeting, deterministicEvaluation } from './logic/fallbacks';
 import { HandbookModal } from './components/HandbookModal';
 import { MeetingOverlay } from './components/MeetingOverlay';
 import { WindowsOS } from './components/WindowsOS';
@@ -28,9 +32,14 @@ import {
   getMeetingSlideDeck,
   isResultsRecommended,
 } from './logic/simulationRules';
+import { getActiveObjective } from './logic/objectives';
+import { INTERACTION_RANGE_M, floorDistance, walkCloserHint } from './logic/interactionRules';
+import { WALK_CLOSER, selectConversationTarget, type ConversationSpace } from './logic/conversationRouting';
 import { CHARACTER_APPEARANCES } from './scene/characterBuilder';
 import {
   OfficeViewport,
+  type OfficeWorldApi,
+  type ReachTarget,
   type SceneCharacterDirective,
   type SceneInteractTarget,
 } from './scene/OfficeViewport';
@@ -54,14 +63,15 @@ function createInitialDirectives(role: RoleType): Record<SceneCharacterId, Scene
   return {
     boss: { location: 'office', action: 'stay', emotion: 'neutral', isSpeaking: false },
     manager: { location: 'standby', action: 'stay', emotion: 'encouraging', isSpeaking: false },
+    // Sales customers walk in only after a good call. Product Analyst clients wait in the lounge.
     customer_handicraft: {
-      location: 'hidden',
+      location: role === 'analyst' ? 'standby' : 'hidden',
       action: 'stay',
       emotion: 'neutral',
       isSpeaking: false,
     },
     customer_cafe: {
-      location: 'hidden',
+      location: role === 'analyst' ? 'standby' : 'hidden',
       action: 'stay',
       emotion: 'neutral',
       isSpeaking: false,
@@ -88,9 +98,20 @@ export default function App() {
   const [phase, setPhase] = useState<'select' | 'office' | 'evaluating' | 'report'>(
     initialQuery.autostart ? 'office' : 'select'
   );
-  const [memory, setMemory] = useState<SimulationMemory>(() =>
+  const [memory, setMemoryState] = useState<SimulationMemory>(() =>
     createInitialMemory(initialQuery.role)
   );
+  const memoryRef = useRef(memory);
+  const setMemory = useCallback((update: SimulationMemory | ((prev: SimulationMemory) => SimulationMemory)) => {
+    const prev = memoryRef.current;
+    const next = trackMemoryChange(prev, typeof update === 'function' ? update(prev) : update);
+    memoryRef.current = next;
+    setMemoryState(next);
+  }, []);
+  const sessionScope = useMemo(() => new SessionScope(), []);
+  const callScope = useMemo(() => new SessionScope(), []);
+  const [sessionKey, setSessionKey] = useState(0);
+  const [typedCalls, setTypedCalls] = useState(false);
   const [cameraPreset, setCameraPreset] = useState<CameraPreset>('desk');
   const [viewMode, setViewMode] = useState<ViewMode>('first');
 
@@ -109,6 +130,14 @@ export default function App() {
   const [handbookOpen, setHandbookOpen] = useState(false);
   const [notesPanelOpen, setNotesPanelOpen] = useState(false);
   const [finalizeConfirmOpen, setFinalizeConfirmOpen] = useState(false);
+  // HDMI cable: one end always stays in the meeting-room hub. The player can hold the other end.
+  const [hdmiHeld, setHdmiHeld] = useState(false);
+  // Read by click handlers, which can run a frame before the scene picks up the new callbacks.
+  const hdmiHeldRef = useRef(false);
+  hdmiHeldRef.current = hdmiHeld;
+  // The smartphone starts on the desk; picking it up puts it in your pocket.
+  const [smartphoneHeld, setSmartphoneHeld] = useState(false);
+  const worldRef = useRef<OfficeWorldApi | null>(null);
 
   const [directives, setDirectives] = useState<Record<SceneCharacterId, SceneCharacterDirective>>(() =>
     createInitialDirectives(initialQuery.role)
@@ -118,10 +147,17 @@ export default function App() {
   // Desk & Mobile Phone State
   const [dialedNumber, setDialedNumber] = useState('');
   const [lastDialedNumber, setLastDialedNumber] = useState('');
-  const [activePhoneTarget, setActivePhoneTarget] = useState<{
+  const [activePhoneTarget, setActivePhoneTargetState] = useState<{
     id: CharacterId;
     label: string;
   } | null>(null);
+  const activePhoneRef = useRef(activePhoneTarget);
+  const setActivePhoneTarget = useCallback((target: typeof activePhoneTarget) => {
+    callScope.reset();
+    activePhoneRef.current = target;
+    setActivePhoneTargetState(target);
+    setIsNpcThinking(false);
+  }, [callScope]);
 
   // Voice + Text Input Bar
   const [isListening, setIsListening] = useState(false);
@@ -135,8 +171,6 @@ export default function App() {
   const [meetingSpeakerTurn, setMeetingSpeakerTurn] = useState<'boss' | 'manager'>('boss');
   const [evaluationReport, setEvaluationReport] = useState<EvaluationReport | null>(null);
 
-  const memoryRef = useRef(memory);
-  memoryRef.current = memory;
   const firedEventsRef = useRef<Set<string>>(new Set());
   const toastTimerRef = useRef<number | null>(null);
 
@@ -153,6 +187,17 @@ export default function App() {
     toastTimerRef.current = window.setTimeout(() => setToastNotice(null), 3400);
   }, []);
 
+  // True when the player stands within reach of a device (or the 3D scene is unavailable).
+  const ensureInReach = useCallback(
+    (target: ReachTarget, label: string) => {
+      const distance = worldRef.current?.distanceTo(target) ?? 0;
+      if (distance <= INTERACTION_RANGE_M) return true;
+      showToast(walkCloserHint(label, distance));
+      return false;
+    },
+    [showToast]
+  );
+
   const tasks = useMemo(() => evaluateTaskProgress(memory), [memory]);
   const meetingSlides = useMemo(() => getMeetingSlideDeck(memory), [memory]);
   const canGenerateResults = isResultsRecommended(memory);
@@ -167,8 +212,23 @@ export default function App() {
     { heading: 'Review', line: memory.meetingStarted ? 'Meeting underway' : 'Prepare the pitch' },
   ], [memory.role, memory.agencyDirectoryUnlocked, memory.leads, memory.crmEntries.length,
     memory.clientRequestsRead, memory.techSpec.proposedSolution, memory.meetingStarted]);
+  const hdmiStage = memory.laptopState === 'meeting_table' ? 'connected' : hdmiHeld ? 'held' : 'loose';
+  const visitorAtDesk = (['customer_handicraft', 'customer_cafe'] as const).find(
+    (id) => directives[id].location === 'visitor_chair'
+  ) ?? null;
+  const objective = useMemo(
+    () => getActiveObjective({ memory, hdmiStage, visitorAtDesk }),
+    [memory, hdmiStage, visitorAtDesk]
+  );
   const controlsLocked = phase !== 'office' || pcOpen || phoneOpen || androidOpen || handbookOpen || notesPanelOpen || finalizeConfirmOpen;
   const isOnPhoneCall = activePhoneTarget !== null;
+  const voiceOnlyCall = isOnPhoneCall && !typedCalls;
+  const pendingLearnCardId = memory.learnCardIds.find(id => !memory.dismissedLearnCardIds.includes(id));
+  const pendingLearnCard = pendingLearnCardId ? LEARN_CARDS[pendingLearnCardId as keyof typeof LEARN_CARDS] : null;
+  useEffect(() => {
+    const event = memory.eventLog.at(-1);
+    if (event && phase === 'office') showToast(event.npcLine);
+  }, [memory.eventLog.length, phase, showToast]);
 
   const collectedWordsCount = useMemo(() => {
     return memory.meetingTranscript
@@ -263,11 +323,11 @@ export default function App() {
 
       showToast(
         which === 'bakery'
-          ? 'Bakery Auntie Mei Lin is walking into the office now!'
-          : 'Cafe Owner Marcus is jogging over to the office now!'
+          ? 'Auntie Mei Lin is on her way to the office.'
+          : 'Marcus is rushing over to the office.'
       );
 
-      window.setTimeout(() => {
+      sessionScope.later(() => {
         const nowSec = memoryRef.current.elapsedSeconds;
         visitorWaitRef.current = { id: charId, sinceSec: nowSec, warned: false };
         patchDirective('manager', { location: 'standby' });
@@ -280,7 +340,7 @@ export default function App() {
         triggerQuery(charId, which === 'bakery' ? 'walk_in_arrival' : 'hurried_arrival');
       }, 3600);
     },
-    [patchDirective, showToast]
+    [patchDirective, showToast, sessionScope]
   );
 
   // Forward ref so playNpcReply can trigger walk-in greeting cleanly
@@ -303,6 +363,8 @@ export default function App() {
       payload: NpcResponsePayload,
       labelOverride?: string
     ) => {
+      const sessionToken = sessionScope.token();
+      const callToken = callScope.token();
       const sceneChar = (['boss', 'manager', 'customer_handicraft', 'customer_cafe', 'mock_sales'] as const).includes(
         characterId as SceneCharacterId
       )
@@ -362,7 +424,7 @@ export default function App() {
       });
 
       if (payload.unlockDirectory) {
-        showToast('Batch 2 unlocked! 25 fresh numbers (#26–#50) are now in your Laptop Directory.');
+        showToast('Batch 2 is in. Numbers #26 to #50 are now in your laptop phone list.');
       }
 
       if (payload.scheduleWalkIn === 'bakery' || payload.scheduleWalkIn === 'cafe') {
@@ -413,6 +475,7 @@ export default function App() {
       voiceEngine.speakAsCharacter(characterId, payload.spokenResponse, {
         isPhone: channel === 'phone',
         onEnd: () => {
+          if (!sessionScope.isCurrent(sessionToken) || (channel === 'phone' && !callScope.isCurrent(callToken))) return;
           if (sceneChar) {
             patchDirective(sceneChar, { isSpeaking: false });
           }
@@ -426,7 +489,7 @@ export default function App() {
         },
       });
     },
-    [patchDirective, showToast, triggerConvincedWalkIn]
+    [patchDirective, showToast, triggerConvincedWalkIn, sessionScope, callScope, setActivePhoneTarget]
   );
 
   // Call backend AI NPC endpoint
@@ -437,8 +500,14 @@ export default function App() {
       userMessage: string,
       triggerEvent?: string,
       labelOverride?: string,
-      visitorWaitSeconds = 0
+      visitorWaitSeconds = 0,
+      space?: ConversationSpace
     ) => {
+      if (channel === 'desk' && activePhoneRef.current) return;
+      const sessionToken = sessionScope.token();
+      const callToken = callScope.token();
+      const isCurrent = () => sessionScope.isCurrent(sessionToken) && (channel === 'phone'
+        ? callScope.isCurrent(callToken) : !activePhoneRef.current);
       setErrorBanner(null);
       setIsNpcThinking(true);
 
@@ -459,47 +528,70 @@ export default function App() {
               channel,
               text: userMessage.trim(),
               timestamp: Date.now(),
+              conversationWith: characterId,
             },
           ],
         }));
       }
 
       try {
-        const res = await fetch('/api/npc/respond', {
+        const res = await (channel === 'phone' ? callScope : sessionScope).fetch('/api/npc/respond', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             characterId,
+            channel,
             userMessage,
             triggerEvent,
             visitorWaitSeconds,
             memory: memoryRef.current,
+            // Player, NPC and wall positions for the backend routing layer (ConversationSpace).
+            ...(space ? { space } : {}),
           }),
         });
         const data = await res.json();
+        if (!isCurrent()) return;
         if (!res.ok) {
           throw new Error(data.error || 'Could not reach AI colleague.');
         }
-        playNpcReply(characterId, channel, data as NpcResponsePayload, labelOverride);
+        const reply = data as NpcResponsePayload;
+        if (reply.routing === 'walk_closer') {
+          showToast(reply.spokenResponse || WALK_CLOSER);
+          return;
+        }
+        playNpcReply(reply.targetId ?? characterId, channel, reply, labelOverride);
+        if (reply.fallback) showToast('Using a scripted reply while AI is unavailable.');
       } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Unable to connect to simulation service.';
-        setErrorBanner(msg);
+        if (!isCurrent()) return;
+        playNpcReply(characterId, channel, fallbackNpc(characterId, userMessage, memoryRef.current, triggerEvent, visitorWaitSeconds), labelOverride);
+        showToast('Using a scripted reply while the server is unavailable.');
       } finally {
-        setIsNpcThinking(false);
+        if (isCurrent()) setIsNpcThinking(false);
       }
     },
-    [playNpcReply]
+    [playNpcReply, showToast, sessionScope, callScope, setMemory]
   );
 
   queryNpcRef.current = queryNpc;
 
   // Start a new role session (Laptop starts on desk & OFF, user starts right in workspace)
   const startRole = useCallback((role: RoleType) => {
+    sessionScope.reset();
+    callScope.reset();
     voiceEngine.stopSpeaking();
     voiceEngine.stopListening();
     firedEventsRef.current = new Set();
     visitorWaitRef.current = { id: null, sinceSec: 0, warned: false };
-    setMemory(createInitialMemory(role));
+    const cleanMemory = createInitialMemory(role);
+    memoryRef.current = cleanMemory;
+    setMemoryState(cleanMemory);
+    setSessionKey(key => key + 1);
+    setIsNpcThinking(false);
+    setIsListening(false);
+    setInterimSpeech('');
+    setTypedInput('');
+    setMeetingSpeakerTurn('boss');
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     setDirectives(createInitialDirectives(role));
     setActiveSpeaker(null);
     setActivePhoneTarget(null);
@@ -513,13 +605,15 @@ export default function App() {
     setHandbookOpen(false);
     setNotesPanelOpen(false);
     setFinalizeConfirmOpen(false);
+    setHdmiHeld(false);
+    setSmartphoneHeld(false);
     setCameraPreset('desk');
     setViewMode('first');
     setEvaluationReport(null);
     setErrorBanner(null);
     setToastNotice(null);
     setPhase('office');
-  }, []);
+  }, [sessionScope, callScope, setActivePhoneTarget]);
 
   // Shift timer
   useEffect(() => {
@@ -597,7 +691,7 @@ export default function App() {
       fired.add('meeting_20min_wait');
       patchDirective('boss', { location: 'meeting', action: 'stay', emotion: 'neutral' });
       patchDirective('manager', { location: 'meeting', action: 'stay', emotion: 'neutral' });
-      showToast('Meeting time (20 mins)! Carry your laptop to the left glass Meeting Room and plug in the HDMI cable.');
+      showToast("It's meeting time. Bring your laptop to the glass meeting room and plug in the HDMI cable.");
     }
 
     // If user is LATE (+30s past meeting start and still NOT in the Meeting Room):
@@ -638,36 +732,67 @@ export default function App() {
     showToast,
   ]);
 
-  // Laptop Carry & Physical HDMI Plug-In Handlers
+  // Laptop carry & physical HDMI handlers
   const handlePickUpLaptop = useCallback(() => {
     setActivePcId(null);
-    setCameraPreset('desk');
+    if (cameraPreset !== 'meeting') setCameraPreset('desk');
+    if (memoryRef.current.laptopState === 'meeting_table') {
+      voiceEngine.playPhoneConnectClick(true);
+      setHdmiHeld(false);
+    }
     setMemory((prev) => ({ ...prev, laptopState: 'carrying' }));
-    showToast('Picked up your laptop! Walk to the left glass Meeting Room and click the HDMI cable to plug it in.');
-  }, [showToast]);
+    showToast(
+      memoryRef.current.laptopState === 'meeting_table'
+        ? 'Unplugged. Your laptop is in your hands.'
+        : 'Laptop in hand. Take it to the glass meeting room.'
+    );
+  }, [cameraPreset, showToast]);
 
   const handlePutLaptopOnDesk = useCallback(() => {
     voiceEngine.playPhoneConnectClick(false);
     setMemory((prev) => ({ ...prev, laptopState: 'desk' }));
-    showToast('Placed your laptop back on your desk.');
+    showToast('Laptop is back on your desk.');
+  }, [showToast]);
+
+  const handleTakeHdmiCable = useCallback(() => {
+    if (memoryRef.current.laptopState === 'meeting_table') return;
+    voiceEngine.playPhoneConnectClick(false);
+    setHdmiHeld(true);
+    showToast(
+      memoryRef.current.laptopState === 'carrying'
+        ? 'Cable in hand. Click the table to set your laptop down and plug it in.'
+        : 'Cable in hand, but it only reaches around the table. Bring your laptop here.'
+    );
+  }, [showToast]);
+
+  const handleHdmiDropped = useCallback(() => {
+    setHdmiHeld(false);
+    showToast('The HDMI cable only reaches around the table, so you put it back down.');
   }, [showToast]);
 
   const handlePlugLaptopIntoHdmi = useCallback(() => {
     if (memoryRef.current.laptopState !== 'carrying') {
-      showToast('Carry your laptop from your desk first before plugging into the HDMI cable!');
+      showToast('Bring your laptop from your desk first.');
+      return;
+    }
+    if (!hdmiHeldRef.current) {
+      showToast('Pick up the loose end of the HDMI cable first. It is next to the hub.');
       return;
     }
     voiceEngine.playPhoneConnectClick(false);
+    setHdmiHeld(false);
     setPcPoweredOn((prev) => ({ ...prev, desk: true }));
     setMemory((prev) => ({ ...prev, laptopState: 'meeting_table' }));
-    showToast('HDMI cable plugged in! Your presentation slides are now live on the big screen.');
+    showToast('Plugged in. Your slides are on the big screen.');
   }, [showToast]);
 
   const handleUnplugLaptopFromHdmi = useCallback(() => {
+    if (!ensureInReach('meeting_laptop', 'Your laptop')) return;
     voiceEngine.playPhoneConnectClick(true);
+    setHdmiHeld(false);
     setMemory((prev) => ({ ...prev, laptopState: 'carrying' }));
-    showToast('Unplugged HDMI cable — carrying your laptop.');
-  }, [showToast]);
+    showToast('Unplugged. Your laptop is in your hands.');
+  }, [ensureInReach, showToast]);
 
   // Enter Meeting Room (walking through left glass doorway or clicking Meeting Room door)
   const handleEnterMeeting = useCallback(() => {
@@ -684,9 +809,21 @@ export default function App() {
     patchDirective('manager', { location: 'meeting', action: 'walk_to_meeting' });
   }, [patchDirective]);
 
+  // Walking back out through the meeting-room door. Before meeting time the panel goes back to work.
+  const handleLeaveMeeting = useCallback(() => {
+    voiceEngine.stopListening();
+    setIsListening(false);
+    setCameraPreset('desk');
+    if (memoryRef.current.elapsedSeconds < MEETING_DEADLINE_SECONDS) {
+      patchDirective('boss', { location: 'office' });
+      patchDirective('manager', { location: 'standby' });
+    }
+  }, [patchDirective]);
+
   // Meeting Room live pitch Q&A
   const submitMeetingPitch = useCallback(
     async (spokenText: string) => {
+      const sessionToken = sessionScope.token();
       setErrorBanner(null);
       setIsNpcThinking(true);
       const speakerToAsk = meetingSpeakerTurn;
@@ -714,18 +851,9 @@ export default function App() {
       }
 
       try {
-        const nextMem: SimulationMemory = trimmed
-          ? {
-              ...memoryRef.current,
-              meetingStarted: true,
-              meetingTranscript: [
-                ...memoryRef.current.meetingTranscript,
-                `[Slide ${memoryRef.current.activeSlideIndex + 1}] ${trimmed}`,
-              ],
-            }
-          : memoryRef.current;
+        const nextMem = memoryRef.current;
 
-        const res = await fetch('/api/meeting/question', {
+        const res = await sessionScope.fetch('/api/meeting/question', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -736,63 +864,72 @@ export default function App() {
           }),
         });
         const data = await res.json();
+        if (!sessionScope.isCurrent(sessionToken)) return;
         if (!res.ok) {
           throw new Error(data.error || 'Could not reach meeting panel.');
         }
         playNpcReply(speakerToAsk, 'meeting', data as NpcResponsePayload);
       } catch (err) {
-        setErrorBanner(err instanceof Error ? err.message : 'Meeting panel error.');
+        if (!sessionScope.isCurrent(sessionToken)) return;
+        playNpcReply(speakerToAsk, 'meeting', fallbackMeeting(memoryRef.current, memoryRef.current.activeSlideIndex));
+        showToast('Using a scripted meeting question.');
       } finally {
-        setIsNpcThinking(false);
+        if (sessionScope.isCurrent(sessionToken)) setIsNpcThinking(false);
       }
     },
-    [meetingSpeakerTurn, playNpcReply]
+    [meetingSpeakerTurn, playNpcReply, sessionScope, showToast, setMemory]
   );
 
-  // Desk/Phone spoken or typed submission (Phone calls enforce Voice-Only!)
+  // Calls use speech by default, with optional typed-call accessibility.
   const handleStudentSpeech = useCallback(
     (utterance: string, viaVoice: boolean) => {
       const clean = utterance.trim();
       if (!clean) return;
 
-      if (cameraPreset === 'meeting') {
-        submitMeetingPitch(clean);
-        return;
-      }
-
       if (activePhoneTarget) {
-        if (!viaVoice) {
-          setErrorBanner('Phone calls are Voice Mode Only! Tap the mic icon to talk.');
+        if (!viaVoice && !typedCalls) {
+          setErrorBanner('Calls are voice only. Tap the mic to talk.');
           return;
         }
         queryNpc(activePhoneTarget.id, 'phone', clean, undefined, activePhoneTarget.label);
         return;
       }
 
-      let targetChar: CharacterId = 'manager';
-      if (activeSpeaker && activeSpeaker.channel === 'desk') {
-        targetChar = activeSpeaker.id;
-      } else if (directives.boss.location === 'desk') {
-        targetChar = 'boss';
-      } else if (directives.customer_cafe.location === 'visitor_chair') {
-        targetChar = 'customer_cafe';
-      } else if (directives.customer_handicraft.location === 'visitor_chair') {
-        targetChar = 'customer_handicraft';
-      } else if (directives.mock_sales.location === 'desk') {
-        targetChar = 'mock_sales';
+      if (cameraPreset === 'meeting') {
+        submitMeetingPitch(clean);
+        return;
+      }
+
+      // Talk to whoever can actually hear you: nearest NPC in range with no wall in between.
+      const space = worldRef.current?.conversationSpace();
+      let targetChar: CharacterId | null = null;
+      if (space) {
+        targetChar = selectConversationTarget(space)?.id ?? null;
+      } else {
+        // No 3D scene: only someone already at your desk can hear you.
+        targetChar = activeSpeaker?.channel === 'desk' ? activeSpeaker.id
+          : (Object.keys(directives) as SceneCharacterId[]).find((id) =>
+              directives[id].location === 'desk' || directives[id].location === 'visitor_chair') ?? null;
+      }
+      if (!targetChar) {
+        showToast(WALK_CLOSER);
+        return;
       }
 
       const waited =
         visitorWaitRef.current.id === targetChar
           ? Math.max(0, memoryRef.current.elapsedSeconds - visitorWaitRef.current.sinceSec)
           : 0;
-      queryNpc(targetChar, 'desk', clean, undefined, undefined, waited);
+      queryNpc(targetChar, 'desk', clean, undefined, undefined, waited, space);
     },
-    [cameraPreset, activePhoneTarget, activeSpeaker, directives, queryNpc, submitMeetingPitch]
+    [cameraPreset, activePhoneTarget, activeSpeaker, directives, queryNpc, submitMeetingPitch, showToast, typedCalls]
   );
 
   // Toggle Web Speech API mic
   const handleToggleMic = useCallback(() => {
+    const sessionToken = sessionScope.token();
+    const callToken = callScope.token();
+    const stillCurrent = () => sessionScope.isCurrent(sessionToken) && callScope.isCurrent(callToken);
     if (isListening) {
       voiceEngine.stopListening();
       setIsListening(false);
@@ -803,31 +940,35 @@ export default function App() {
     setInterimSpeech('');
     const started = voiceEngine.startListening({
       continuous: cameraPreset === 'meeting',
-      onInterim: (text) => setInterimSpeech(text),
+      onInterim: (text) => { if (stillCurrent()) setInterimSpeech(text); },
       onFinal: (finalText) => {
+        if (!stillCurrent()) return;
         setInterimSpeech('');
         setIsListening(false);
         handleStudentSpeech(finalText, true);
       },
       onError: () => {
+        if (!stillCurrent()) return;
         setIsListening(false);
         setInterimSpeech('');
-        setErrorBanner('Microphone access is needed for Voice Mode. Check browser mic permissions.');
+        setErrorBanner('Voice needs microphone access. Allow the mic in your browser settings.');
       },
       onEnd: () => {
+        if (!stillCurrent()) return;
         setIsListening(false);
       },
     });
     if (started) {
       setIsListening(true);
     } else {
-      setErrorBanner('Voice recognition is unavailable in this browser.');
+      setErrorBanner('Voice input is not available in this browser.');
     }
-  }, [isListening, cameraPreset, handleStudentSpeech]);
+  }, [isListening, cameraPreset, handleStudentSpeech, sessionScope, callScope]);
 
   // Pure Manual Phone Dialing (supports Desk Phone & Holdable Android Phone across all 50 leads + Agency!)
   const handlePlaceCall = useCallback(
     (rawNumber: string, explicitLead?: LeadRecord, openDeskPhone = true) => {
+      if (activePhoneRef.current) { showToast('Hang up before calling another number.'); return; }
       const normalized = rawNumber.replace(/\s+/g, '');
       if (!normalized) return;
 
@@ -843,7 +984,7 @@ export default function App() {
 
       if (normalized === AGENCY_PHONE_NUMBER || normalized === '5550100') {
         setActivePhoneTarget({ id: 'agency', label: 'Apex Agency (555-0100)' });
-        window.setTimeout(() => {
+        callScope.later(() => {
           voiceEngine.playPhoneConnectClick(false);
           queryNpc('agency', 'phone', '', 'incoming_call_pickup', 'Agency Rep Sarah (Apex Agency)');
         }, 700);
@@ -857,7 +998,12 @@ export default function App() {
         );
 
       if (!matchedLead) {
-        setErrorBanner(`No line connected for ${rawNumber}. Check your Handbook or Laptop Directory.`);
+        setErrorBanner(`Nobody answers at ${rawNumber}. Check the number in your laptop phone list.`);
+        return;
+      }
+
+      if (memoryRef.current.role === 'sales' && matchedLead.batch === 2 && !memoryRef.current.agencyDirectoryUnlocked) {
+        showToast('Ask Apex Agency at 555-0100 for Batch 2 first.');
         return;
       }
 
@@ -872,7 +1018,7 @@ export default function App() {
             l.id === matchedLead.id ? { ...l, status: 'no_answer' } : l
           ),
         }));
-        window.setTimeout(() => {
+        callScope.later(() => {
           voiceEngine.playPhoneConnectClick(false);
           setActiveSpeaker({
             id: matchedLead.id,
@@ -880,10 +1026,10 @@ export default function App() {
             roleLabel: 'Phone',
             channel: 'phone',
             emotion: 'neutral',
-            lastSpokenText: '... (Dead silence on the line. Nobody is talking at all.)',
+            lastSpokenText: '(Silence on the line. Nobody picks up.)',
             isSpeaking: false,
           });
-          window.setTimeout(() => {
+          callScope.later(() => {
             voiceEngine.playPhoneConnectClick(true);
             setActivePhoneTarget(null);
           }, 2600);
@@ -891,21 +1037,19 @@ export default function App() {
         return;
       }
 
-      // 2) Instant hilarious rejector lead (part of the 47 non-applicable numbers)
+      // 2) Two-step rejector: answer first, reject after the student's introduction.
       if (matchedLead.kind === 'rejector') {
         setActivePhoneTarget({ id: matchedLead.id, label });
-        window.setTimeout(() => {
+        callScope.later(() => {
           voiceEngine.playPhoneConnectClick(false);
           playNpcReply(
             matchedLead.id,
             'phone',
             {
-              spokenResponse:
-                matchedLead.quickExcuse ||
-                'Sorry wrong number, super busy right now—bye!',
-              action: 'hang_up',
-              emotion: 'impatient',
-              leadOutcome: 'rejected',
+              spokenResponse: 'Hello, who is calling?',
+              action: 'stay',
+              emotion: 'neutral',
+              leadOutcome: 'called',
             },
             label
           );
@@ -923,12 +1067,12 @@ export default function App() {
         ),
       }));
       setActivePhoneTarget({ id: matchedLead.id, label });
-      window.setTimeout(() => {
+      callScope.later(() => {
         voiceEngine.playPhoneConnectClick(false);
         queryNpc(matchedLead.id, 'phone', '', 'cold_call_pickup', label);
       }, 700);
     },
-    [playNpcReply, queryNpc]
+    [playNpcReply, queryNpc, callScope, setActivePhoneTarget, showToast, setMemory]
   );
 
   // Clicking 3D interactive objects in the scene
@@ -958,6 +1102,10 @@ export default function App() {
         return;
       }
       if (target === 'meeting_hdmi') {
+        handleTakeHdmiCable();
+        return;
+      }
+      if (target === 'meeting_table') {
         handlePlugLaptopIntoHdmi();
         return;
       }
@@ -978,7 +1126,8 @@ export default function App() {
       if (target === 'mobile_phone') {
         setActivePcId(null);
         setHandbookOpen(false);
-        setAndroidOpen((v) => !v);
+        setSmartphoneHeld(true);
+        setAndroidOpen(true);
         return;
       }
       if (target === 'meeting') {
@@ -986,31 +1135,26 @@ export default function App() {
         return;
       }
 
-      // Clicked a 3D character -> focus & talk to them
+      // Clicked a character you are standing next to: they stay where they are and talk to you.
       setActivePcId(null);
       setPhoneOpen(false);
       setHandbookOpen(false);
-      setCameraPreset('visitor');
-      if (target === 'boss' && directives.boss.location === 'office') {
-        patchDirective('boss', { location: 'desk', action: 'walk_to_desk' });
-      } else if (target === 'manager' && directives.manager.location === 'standby') {
-        patchDirective('manager', { location: 'desk', action: 'walk_to_desk' });
-      } else if (target === 'mock_sales' && directives.mock_sales.location === 'standby') {
-        patchDirective('mock_sales', { location: 'desk', action: 'walk_to_desk' });
-      }
+      if (cameraPreset !== 'meeting') setCameraPreset('visitor');
       const waited =
         visitorWaitRef.current.id === target
           ? Math.max(0, memoryRef.current.elapsedSeconds - visitorWaitRef.current.sinceSec)
           : 0;
-      queryNpc(target, 'desk', '', 'player_clicked_character', undefined, waited);
+      const trigger = memoryRef.current.role === 'analyst' && (target === 'customer_handicraft' || target === 'customer_cafe')
+        ? 'analyst_client_followup_visit'
+        : 'player_clicked_character';
+      queryNpc(target, 'desk', '', trigger, undefined, waited, worldRef.current?.conversationSpace());
     },
     [
       cameraPreset,
-      directives,
       handleEnterMeeting,
       handlePlugLaptopIntoHdmi,
       handlePutLaptopOnDesk,
-      patchDirective,
+      handleTakeHdmiCable,
       queryNpc,
     ]
   );
@@ -1022,6 +1166,9 @@ export default function App() {
 
   // Confirmed End-of-Day Evaluation
   const handleConfirmFinalize = useCallback(async () => {
+    sessionScope.reset();
+    setActivePhoneTarget(null);
+    const sessionToken = sessionScope.token();
     setFinalizeConfirmOpen(false);
     voiceEngine.stopSpeaking();
     voiceEngine.stopListening();
@@ -1035,29 +1182,33 @@ export default function App() {
     setErrorBanner(null);
 
     try {
-      const res = await fetch('/api/evaluate', {
+      const res = await sessionScope.fetch('/api/evaluate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ memory: memoryRef.current }),
       });
       const data = await res.json();
+      if (!sessionScope.isCurrent(sessionToken)) return;
       if (!res.ok) {
         throw new Error(data.error || 'Could not generate score.');
       }
       setEvaluationReport(data as EvaluationReport);
       setPhase('report');
     } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : 'Score failed.');
-      setPhase('office');
+      if (!sessionScope.isCurrent(sessionToken)) return;
+      setEvaluationReport(deterministicEvaluation(memoryRef.current));
+      setPhase('report');
     }
-  }, []);
+  }, [sessionScope, setActivePhoneTarget]);
 
   useEffect(() => {
     return () => {
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+      sessionScope.reset();
+      callScope.reset();
       voiceEngine.dispose();
     };
-  }, []);
+  }, [sessionScope, callScope]);
 
   // =========================================================================
   // SCREEN ROUTING
@@ -1069,6 +1220,8 @@ export default function App() {
         report={evaluationReport}
         onTryOtherRole={startRole}
         onReplay={() => startRole(memory.role)}
+        memory={memory}
+        onReflection={reflection => setMemory(prev => ({ ...prev, reflection }))}
       />
     );
   }
@@ -1083,6 +1236,7 @@ export default function App() {
     >
       {/* 100% Full-Viewport 3D Office Canvas (Visible behind semi-transparent start screen too!) */}
       <OfficeViewport
+        key={sessionKey}
         board={board}
         preview={phase === 'select'}
         role={memory.role}
@@ -1096,8 +1250,15 @@ export default function App() {
         deskPcScreen={deskPcScreen}
         sidePcScreen={sidePcScreen}
         laptopState={memory.laptopState}
+        hdmiStage={hdmiStage}
+        smartphoneHeld={smartphoneHeld}
+        objective={phase === 'office' ? objective : null}
+        worldRef={worldRef}
         onSelectObject={handleSelect3DObject}
+        onInteractionBlocked={showToast}
         onWalkIntoMeeting={handleEnterMeeting}
+        onWalkOutOfMeeting={handleLeaveMeeting}
+        onHdmiDropped={handleHdmiDropped}
       />
 
       {/* Semi-Transparent Start Screen Overlay ("CAREER SIM" + 2 Buttons) */}
@@ -1127,23 +1288,20 @@ export default function App() {
         </header>
       )}
 
-      {/* Subtle Held-Laptop Indicator when Carrying Laptop (in 1st & 3rd person!) */}
+      {/* Small carried-laptop chip under the task guide */}
       {phase === 'office' && memory.laptopState === 'carrying' && !pcOpen && (
-        <div className="fixed top-4 left-4 z-30 bg-stone-900/88 border border-sky-400/50 text-sky-100 rounded-xl px-3.5 py-2 shadow-xl flex items-center gap-2.5 text-xs">
-          <Laptop className="w-4 h-4 text-sky-400 shrink-0" />
-          <span>
-            Carrying Laptop ·{' '}
-            {cameraPreset === 'meeting'
-              ? 'Click HDMI Cable on table'
-              : 'Walk to Meeting Room (left glass door)'}
-          </span>
+        <div className="fixed top-[7.25rem] left-4 z-30 bg-stone-950/72 border border-white/10 text-stone-100 rounded-lg pl-2.5 pr-1.5 py-1 shadow flex items-center gap-2 text-[11.5px]">
+          <Laptop className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+          <span>Carrying laptop</span>
           {cameraPreset !== 'meeting' && (
             <button
               type="button"
-              onClick={handlePutLaptopOnDesk}
-              className="px-2 py-0.5 rounded bg-white/15 hover:bg-white/25 text-[11px] font-semibold cursor-pointer"
+              onClick={() => {
+                if (ensureInReach('desk_dock', 'Your desk')) handlePutLaptopOnDesk();
+              }}
+              className="px-2 py-0.5 rounded bg-white/12 hover:bg-white/22 text-[11px] font-medium cursor-pointer"
             >
-              Put on Desk
+              Put on desk
             </button>
           )}
         </div>
@@ -1195,11 +1353,21 @@ export default function App() {
         </div>
       )}
 
+      {phase === 'office' && pendingLearnCard && !pcOpen && !notesPanelOpen && !phoneOpen && !androidOpen && (
+        <aside aria-label="New learn card" className="fixed left-4 bottom-24 z-30 max-w-xs rounded-lg bg-stone-950/90 text-stone-100 p-3 shadow-xl text-xs">
+          <div className="flex items-center justify-between gap-3">
+            <strong>You just used: {pendingLearnCard.subject}</strong>
+            <button type="button" aria-label="Dismiss learn card" className="p-1 cursor-pointer" onClick={() =>
+              setMemory(prev => ({ ...prev, dismissedLearnCardIds: [...prev.dismissedLearnCardIds, pendingLearnCardId!] }))}><X className="w-4 h-4" /></button>
+          </div>
+          <p className="mt-1">{pendingLearnCard.title}</p><p>Saved in your Notes learning journal.</p>
+        </aside>
+      )}
       {/* Brief Action Toast */}
       {toastNotice && !pcOpen && (
         <div
           role="status"
-          className="fixed top-16 left-4 z-40 max-w-sm bg-emerald-950/92 border border-emerald-500/50 text-emerald-100 rounded-lg px-3.5 py-2 text-xs shadow-xl"
+          className="fixed bottom-24 left-1/2 -translate-x-1/2 z-40 max-w-md bg-stone-950/85 border border-white/12 text-stone-100 rounded-lg px-3.5 py-2 text-xs shadow-xl text-center"
         >
           {toastNotice}
         </div>
@@ -1233,7 +1401,7 @@ export default function App() {
             <div className="flex items-center gap-2">
               <FileText className="w-4 h-4 text-amber-400" />
               <span className="text-xs font-semibold text-stone-100">notes.txt</span>
-              <span className="text-[11px] text-stone-400">Synced with Laptop &amp; Android Phone</span>
+              <span className="text-[11px] text-stone-400">Syncs with your laptop and phone</span>
             </div>
             <button
               type="button"
@@ -1249,9 +1417,17 @@ export default function App() {
             rows={5}
             value={memory.notes}
             onChange={(e) => setMemory((prev) => ({ ...prev, notes: e.target.value }))}
-            placeholder="Jot down anything here—it saves straight to notes.txt on your Laptop & Phone..."
+            placeholder="Type a note…"
             className="w-full rounded-xl bg-stone-900/90 border border-white/15 p-3 text-sm text-stone-100 placeholder:text-stone-500 focus:outline-none focus:border-amber-400/70 resize-none select-text"
           />
+          <label className="flex items-center gap-2 text-xs cursor-pointer">
+            <input type="checkbox" checked={typedCalls} onChange={event => setTypedCalls(event.target.checked)} />
+            Allow typing during phone calls
+          </label>
+          <details className="max-h-56 overflow-y-auto">
+            <summary className="cursor-pointer text-xs font-semibold">Learning journal</summary>
+            <LearningJournal memory={memory} />
+          </details>
         </aside>
       )}
 
@@ -1259,6 +1435,7 @@ export default function App() {
       {phase === 'office' && androidOpen && !pcOpen && (
         <AndroidPhone
           memory={memory}
+          typedCalls={typedCalls}
           activeCallLabel={activePhoneTarget?.label || null}
           isCallerSpeaking={Boolean(activeSpeaker?.channel === 'phone' && activeSpeaker.isSpeaking)}
           onPlaceCall={(num) => handlePlaceCall(num, undefined, false)}
@@ -1276,6 +1453,7 @@ export default function App() {
       {/* Realistic Physical Desk Phone Overlay (Pure Manual Input — NO Shortcut Buttons!) */}
       {phoneOpen && !pcOpen && cameraPreset !== 'meeting' && (
         <DeskPhoneHUD
+          typedCalls={typedCalls}
           dialedNumber={dialedNumber}
           onDialInput={(digit) => {
             voiceEngine.playDtmfTone(digit);
@@ -1304,14 +1482,14 @@ export default function App() {
       {/* Simple Semi-Transparent Bottom Input Bar + Notes + Hold Android Phone */}
       {phase === 'office' && cameraPreset !== 'meeting' && !pcOpen && (
         <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-30 w-[min(94vw,660px)] flex flex-col gap-1.5">
-          {isOnPhoneCall && (
+          {voiceOnlyCall && (
             <div
               role="status"
               data-testid="voice-only-call-banner"
               className="mx-auto px-3.5 py-1 rounded-full bg-amber-500/95 text-stone-950 text-xs font-bold flex items-center gap-1.5 shadow-lg"
             >
               <Mic className="w-3.5 h-3.5" />
-              <span>Phone Call Active — Must use Voice Mode! Tap the mic button to speak (typing is disabled).</span>
+              <span>On a call. Voice only, so tap the mic to talk.</span>
             </div>
           )}
 
@@ -1319,7 +1497,7 @@ export default function App() {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                if (isOnPhoneCall || !typedInput.trim() || isNpcThinking) return;
+                if (voiceOnlyCall || !typedInput.trim() || isNpcThinking) return;
                 const text = typedInput.trim();
                 setTypedInput('');
                 handleStudentSpeech(text, false);
@@ -1333,9 +1511,9 @@ export default function App() {
               <input
                 type="text"
                 aria-label="Say or type something"
-                disabled={isOnPhoneCall}
+                disabled={voiceOnlyCall}
                 value={
-                  isOnPhoneCall
+                  voiceOnlyCall
                     ? isListening && interimSpeech
                       ? interimSpeech
                       : ''
@@ -1345,11 +1523,11 @@ export default function App() {
                 }
                 onChange={(e) => setTypedInput(e.target.value)}
                 placeholder={
-                  isOnPhoneCall
-                    ? 'Voice Mode Only on calls — tap mic to talk...'
+                  voiceOnlyCall
+                    ? 'Voice only during calls'
                     : isNpcThinking
-                      ? 'Listening...'
-                      : 'Say or type something...'
+                      ? 'Waiting for a reply…'
+                      : 'Say or type something…'
                 }
                 className="flex-1 bg-transparent text-sm text-white placeholder:text-stone-300/75 focus:outline-none select-text disabled:cursor-not-allowed disabled:opacity-75"
               />
@@ -1373,9 +1551,9 @@ export default function App() {
 
               <button
                 type="submit"
-                disabled={isOnPhoneCall || isNpcThinking || !typedInput.trim()}
+                disabled={voiceOnlyCall || isNpcThinking || !typedInput.trim()}
                 aria-label="Send message"
-                title={isOnPhoneCall ? 'Typing disabled on phone calls' : 'Send'}
+                title={voiceOnlyCall ? 'Typing is off during calls' : 'Send'}
                 className="w-9 h-9 rounded-full bg-white/90 hover:bg-white text-stone-900 flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
               >
                 <Send className="w-4 h-4" />
@@ -1386,7 +1564,7 @@ export default function App() {
               type="button"
               onClick={() => setNotesPanelOpen((v) => !v)}
               aria-label="Toggle notes"
-              title="Notes (synced with Laptop notes.txt)"
+              title="Notes (same as notes.txt on your laptop)"
               className={`h-12 px-3.5 rounded-full border-2 text-xs font-semibold flex items-center gap-1.5 shadow-xl shrink-0 cursor-pointer transition-colors ${
                 notesPanelOpen
                   ? 'bg-amber-400 border-amber-200 text-stone-950'
@@ -1399,9 +1577,13 @@ export default function App() {
 
             <button
               type="button"
-              onClick={() => setAndroidOpen((v) => !v)}
+              onClick={() => {
+                if (androidOpen) setAndroidOpen(false);
+                else if (smartphoneHeld) setAndroidOpen(true);
+                else showToast('Your phone is still on your desk. Walk over and pick it up.');
+              }}
               aria-label="Hold Android mobile phone"
-              title="Hold your Android Mobile Phone"
+              title={smartphoneHeld ? 'Your phone' : 'Your phone is on your desk'}
               className={`h-12 px-3.5 rounded-full border-2 text-xs font-semibold flex items-center gap-1.5 shadow-xl shrink-0 cursor-pointer transition-colors ${
                 androidOpen
                   ? 'bg-emerald-400 border-emerald-200 text-stone-950'
@@ -1421,7 +1603,7 @@ export default function App() {
           slides={meetingSlides}
           activeSlideIndex={memory.activeSlideIndex}
           laptopState={memory.laptopState}
-          onPlugHdmi={handlePlugLaptopIntoHdmi}
+          hdmiHeld={hdmiHeld}
           onUnplugLaptop={handleUnplugLaptopFromHdmi}
           onChangeSlide={(idx) =>
             setMemory((prev) => ({ ...prev, activeSlideIndex: idx }))
@@ -1438,12 +1620,6 @@ export default function App() {
           isProcessing={isNpcThinking}
           onSendTypedPitch={(text) => submitMeetingPitch(text)}
           canGenerateResults={canGenerateResults}
-          onGenerateResults={requestFinalizeScore}
-          onReturnToDesk={() => {
-            setCameraPreset('desk');
-            patchDirective('boss', { location: 'office' });
-            patchDirective('manager', { location: 'standby' });
-          }}
         />
       )}
 
@@ -1514,6 +1690,8 @@ export default function App() {
             }))
           }
           onQuickDial={(num) => {
+            // The Call buttons use the desk phone, so you have to be at your desk.
+            if (!ensureInReach('phone', 'The desk phone')) return;
             setDialedNumber(num);
             handlePlaceCall(num, undefined, true);
           }}
@@ -1563,9 +1741,9 @@ export default function App() {
           className="fixed inset-0 z-50 bg-stone-950/80 flex items-center justify-center p-6"
         >
           <div className="bg-stone-900 border border-stone-700 text-stone-100 rounded-xl px-8 py-6 text-center space-y-2 shadow-2xl">
-            <p className="text-sm font-semibold">Calculating Your Score...</p>
+            <p className="text-sm font-semibold">Working out your score…</p>
             <p className="text-xs text-stone-400">
-              Checking your notes, laptop work, calls, and pitch.
+              Looking at your calls, notes, laptop work and pitch.
             </p>
           </div>
         </div>

@@ -8,6 +8,7 @@ import { stations, assetFiles } from '../../../../background/product-manager/src
 import { salesRoom, studioRoom, salesDressing, studioDressing, interiorFootprints } from '../../../../background/src/config/dayOneRooms.js';
 import { createContactShadowTexture } from './textures';
 import { OfficeModels, interiorFile } from './officeModels';
+import type { WallOccluder } from '../logic/conversationRouting';
 
 const point = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const offset = (base: THREE.Vector3, x: number, y: number, z: number) =>
@@ -29,7 +30,9 @@ export function missionLayout(role: RoleType) {
   const desk = sales ? salesFixture('workstation-1-desk', 0.65) : studioStation('analytics', 0.685);
   const table = sales ? salesFixture('meeting-table', 1.045) : studioStation('manager', 1.08);
   const side = sales ? salesFixture('workstation-3-desk', 0.65) : point(3.6, 0.57, -3.7);
-  const spawn = point(desk.x + 0.03, 0, desk.z + 2.5);
+  // Standing behind your own chair: the laptop, both phones and the handbook are within reach.
+  // In the studio the desk chair is pulled out behind the desk, so stand just to its right.
+  const spawn = point(desk.x + (sales ? 0.03 : 0.55), 0, desk.z + 1.6);
   const meetingYaw = sales ? Math.PI / 2 : 0;
   const display = sales ? point(-13.72, 1.92, table.z) : point(table.x, 2.02, -6.52);
   const presenter = sales ? point(-6.65, 0, table.z + 0.12) : point(table.x, 0, -1.78);
@@ -63,6 +66,9 @@ export function missionLayout(role: RoleType) {
       receptionDoor: sales ? point(10.5, 0, 9.05) : point(0, 0, 5.9),
       visitorChairSeat: point(desk.x, 0, desk.z - 1.28),
       mockSalesStandby: point(side.x + 1.15, 0, side.z + 1.15),
+      // Product Analyst clients wait in the lounge. Sales customers arrive through reception instead.
+      bakeryStandby: sales ? point(-6.9, 0, 10.6) : point(-6.6, 0, 1.15),
+      cafeStandby: sales ? point(-5.1, 0, 10.6) : point(-4.85, 0, 1.25),
       meetingBossSeat: offset(table, -0.65, -table.y, -1.13),
       meetingManagerSeat: offset(table, 0.65, -table.y, -1.13),
       playerDeskHead, playerMeetingHead: offset(presenter, 0, 1.5, 0),
@@ -94,6 +100,38 @@ function addWalls(collision: CollisionWorld, walls: typeof salesRoom.walls) {
     }
     add(start, end);
   }
+}
+
+const WALL_HEIGHT_M = 3.2;
+
+// Wall boxes for line-of-sight speech routing (same shape as the backend routing contract).
+// Door and entrance gaps are reported as open doors; windows still block speech.
+export function wallOccluders(walls: typeof salesRoom.walls): WallOccluder[] {
+  const out: WallOccluder[] = [];
+  for (const wall of walls) {
+    const alongX = wall.from[1] === wall.to[1];
+    const axis = alongX ? 0 : 1;
+    const fixed = wall.from[1 - axis];
+    const half = wall.kind === 'glass' ? .045 : .10;
+    const kind: WallOccluder['kind'] = wall.kind === 'glass' ? 'partition' : 'wall';
+    const box = (a: number, b: number, id: string, door = false) => {
+      if (b <= a) return;
+      const [minX, maxX, minZ, maxZ] = alongX ? [a, b, fixed - half, fixed + half] : [fixed - half, fixed + half, a, b];
+      out.push({ id, kind: door ? 'door' : kind, open: door ? true : undefined,
+        min: { x: minX, y: 0, z: minZ }, max: { x: maxX, y: WALL_HEIGHT_M, z: maxZ } });
+    };
+    let start = Math.min(wall.from[axis], wall.to[axis]);
+    const end = Math.max(wall.from[axis], wall.to[axis]);
+    let i = 0;
+    for (const opening of wall.openings ?? []) {
+      if (opening.type !== 'door' && opening.type !== 'entrance') continue;
+      box(start, opening.from, wall.id + '#' + i++);
+      box(opening.from, opening.to, wall.id + '#door' + i, true);
+      start = opening.to;
+    }
+    box(start, end, wall.id + '#' + i);
+  }
+  return out;
 }
 
 function furnishStudio(scene: THREE.Scene, models: OfficeModels, collision: CollisionWorld) {
@@ -172,5 +210,5 @@ export function buildWorkplace(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     shadows.renderOrder=1;
     scene.add(shadows);
   }
-  return { layout, collision, addContactShadows };
+  return { layout, collision, addContactShadows, occluders: wallOccluders(plan.walls as typeof salesRoom.walls) };
 }

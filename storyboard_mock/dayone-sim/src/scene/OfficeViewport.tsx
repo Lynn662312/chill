@@ -1,6 +1,6 @@
 import { OfficeModels } from './officeModels';
 import type { BoardCard } from './officeBuilder';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type {
@@ -14,7 +14,17 @@ import type {
   ViewMode,
 } from '../types/simulation';
 import { getActiveCharacterList } from '../logic/simulationRules';
+import type { ConversationSpace } from '../logic/conversationRouting';
 import {
+  HDMI_CABLE_REACH_M,
+  INTERACTION_RANGE_M,
+  floorDistance,
+  formatGuideDistance,
+  walkCloserHint,
+} from '../logic/interactionRules';
+import type { HdmiStage, Objective } from '../logic/objectives';
+import {
+  CHARACTER_APPEARANCES,
   buildCharacterRig,
   buildPlayerAvatarRig,
   updateCharacterRig,
@@ -42,11 +52,31 @@ export type SceneInteractTarget =
   | 'pc_colleague'
   | 'desk_dock'
   | 'meeting_hdmi'
+  | 'meeting_table'
   | 'handbook'
   | 'phone'
   | 'mobile_phone'
   | 'meeting'
   | SceneCharacterId;
+
+// Things the HUD can measure the player against.
+export type ReachTarget =
+  | 'pc_desk'
+  | 'meeting_laptop'
+  | 'desk_dock'
+  | 'mobile_phone'
+  | 'phone'
+  | 'handbook'
+  | 'meeting_hdmi'
+  | 'meeting_table'
+  | 'pc_colleague';
+
+export interface OfficeWorldApi {
+  /** Floor distance in metres from the player to a device; Infinity before the scene exists. */
+  distanceTo(target: ReachTarget): number;
+  /** Player, NPC and wall positions for speech routing (backend ConversationSpace contract). */
+  conversationSpace(): ConversationSpace;
+}
 
 interface OfficeViewportProps {
   role: RoleType;
@@ -62,9 +92,18 @@ interface OfficeViewportProps {
   sidePcScreen: PcScreenRenderState;
   board: BoardCard[];
   laptopState: LaptopState;
+  hdmiStage: HdmiStage;
+  smartphoneHeld: boolean;
+  objective: Objective | null;
+  worldRef: MutableRefObject<OfficeWorldApi | null>;
   onSelectObject: (target: SceneInteractTarget) => void;
+  onInteractionBlocked: (message: string) => void;
   onWalkIntoMeeting: () => void;
+  onWalkOutOfMeeting: () => void;
+  onHdmiDropped: () => void;
 }
+
+const WALKABLE_PRESETS: CameraPreset[] = ['desk', 'visitor', 'meeting'];
 
 function isVisible(object: THREE.Object3D | null): boolean {
   for (let node = object; node; node = node.parent) if (!node.visible) return false;
@@ -98,14 +137,23 @@ export function OfficeViewport({
   deskPcScreen,
   sidePcScreen,
   laptopState,
+  hdmiStage,
+  smartphoneHeld,
+  objective,
+  worldRef,
   board,
   onSelectObject,
+  onInteractionBlocked,
   onWalkIntoMeeting,
+  onWalkOutOfMeeting,
+  onHdmiDropped,
 }: OfficeViewportProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
-  const [hoverTip, setHoverTip] = useState<{ label: string; x: number; y: number } | null>(null);
+  const [hoverTip, setHoverTip] = useState<{ label: string; far: boolean; x: number; y: number } | null>(null);
   const [webglFallback, setWebglFallback] = useState(false);
   const [assetStatus, setAssetStatus] = useState<'loading' | 'ready' | 'partial'>('loading');
+  const guideArrowRef = useRef<SVGSVGElement | null>(null);
+  const guideDistanceRef = useRef<HTMLSpanElement | null>(null);
 
   // Refs synced from React props so WebGLRenderer mounts once and never tears down on UI updates
   const boardRef = useRef<((cards: BoardCard[]) => void) | null>(null);
@@ -118,8 +166,14 @@ export function OfficeViewport({
   const directivesRef = useRef(characterDirectives);
   const phoneActiveRef = useRef(phoneActive);
   const laptopStateRef = useRef<LaptopState>(laptopState);
+  const hdmiStageRef = useRef<HdmiStage>(hdmiStage);
+  const smartphoneHeldRef = useRef(smartphoneHeld);
+  const objectiveRef = useRef<Objective | null>(objective);
   const onSelectRef = useRef(onSelectObject);
+  const onBlockedRef = useRef(onInteractionBlocked);
   const onWalkIntoMeetingRef = useRef(onWalkIntoMeeting);
+  const onWalkOutOfMeetingRef = useRef(onWalkOutOfMeeting);
+  const onHdmiDroppedRef = useRef(onHdmiDropped);
   const slideCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const slideTexRef = useRef<THREE.CanvasTexture | null>(null);
   const deskMonRef = useRef<{
@@ -139,8 +193,14 @@ export function OfficeViewport({
   directivesRef.current = characterDirectives;
   phoneActiveRef.current = phoneActive;
   laptopStateRef.current = laptopState;
+  hdmiStageRef.current = hdmiStage;
+  smartphoneHeldRef.current = smartphoneHeld;
+  objectiveRef.current = objective;
   onSelectRef.current = onSelectObject;
+  onBlockedRef.current = onInteractionBlocked;
   onWalkIntoMeetingRef.current = onWalkIntoMeeting;
+  onWalkOutOfMeetingRef.current = onWalkOutOfMeeting;
+  onHdmiDroppedRef.current = onHdmiDropped;
 
   // Live update 3D Meeting Room CanvasTexture whenever slides or laptop HDMI connection change
   useEffect(() => {
@@ -226,7 +286,7 @@ export function OfficeViewport({
     );
     const models = new OfficeModels();
     const workplace = buildWorkplace(scene, renderer, role, models);
-    const { layout, collision } = workplace;
+    const { layout, collision, occluders } = workplace;
     const { presets, waypoints } = layout;
     renderer.domElement.setAttribute("aria-label", layout.name);
     const initCam = presets[presetRef.current];
@@ -264,29 +324,31 @@ export function OfficeViewport({
     office.sideMonitorTexture.needsUpdate = true;
     office.sideMonitorMat.emissiveIntensity = sidePcScreen.poweredOn ? 0.3 : 0.04;
 
-    // Build Player Avatar for 3rd-person view + sleek carried laptop mesh
+    // Player avatar (seen in 3rd person). The carried laptop lives in world space and follows
+    // the avatar's carry anchor, so it also shows at the bottom of the 1st-person view.
     const playerRig = buildPlayerAvatarRig(office.contactShadowTex);
     const carriedLaptopMesh = office.carriedLaptop;
-    carriedLaptopMesh.position.set(0.24, 1.02, -0.22);
-    carriedLaptopMesh.rotation.set(0.18, 0.15, -0.1);
     carriedLaptopMesh.visible = false;
-    playerRig.root.add(carriedLaptopMesh);
 
     const playerPos = layout.spawn.clone();
-    let playerYaw = 0; // 0 = facing -Z (north toward desk & reception)
-    let lookPitch = -0.32;
+    // Start facing the middle of your own desk (0 = facing -Z).
+    let playerYaw = Math.atan2(-(layout.desk.x - playerPos.x), -(layout.desk.z - playerPos.z));
+    let lookPitch = -0.6; // start looking down at your own desk
     let wasInMeetingRoom = false;
     playerRig.root.position.copy(playerPos);
     playerRig.root.visible = viewModeRef.current === 'third';
     scene.add(playerRig.root);
 
-    // Spawn conditional 3D NPCs for this role
+    // Spawn this role's procedural NPCs
     const activeIds = getActiveCharacterList(role);
     const rigs = new Map<SceneCharacterId, CharacterRig>();
     const lastLocations = new Map<SceneCharacterId, string>();
+    const customerStandby = (id: SceneCharacterId) =>
+      id === 'customer_handicraft' ? waypoints.bakeryStandby : waypoints.cafeStandby;
 
     for (const id of activeIds) {
       const rig = buildCharacterRig(id, office.contactShadowTex);
+      const initial = directivesRef.current[id]?.location;
       if (id === 'boss') {
         rig.root.position.copy(waypoints.bossOfficeSeat);
         rig.isSeated = true;
@@ -294,6 +356,9 @@ export function OfficeViewport({
         rig.root.position.copy(waypoints.managerStandby);
       } else if (id === 'mock_sales') {
         rig.root.position.copy(waypoints.mockSalesStandby);
+      } else if (initial === 'standby') {
+        const spot = collision.nearestFree(customerStandby(id).x, customerStandby(id).z, 0.22);
+        rig.root.position.set(spot.x, 0, spot.z);
       } else {
         rig.root.position.copy(waypoints.receptionDoor);
         rig.visibleInScene = false;
@@ -304,11 +369,46 @@ export function OfficeViewport({
       office.interactables.push(rig.hitProxy);
     }
 
+    // ---- Reach and routing data ------------------------------------------------------------
+    const scratch = new THREE.Vector3();
+    const anchorDistance = (object: THREE.Object3D) => {
+      object.getWorldPosition(scratch);
+      return floorDistance(playerPos, scratch);
+    };
+    worldRef.current = {
+      distanceTo: target => anchorDistance(office.anchors[target]),
+      conversationSpace: () => ({
+        userPos: { x: playerPos.x, y: 1.5, z: playerPos.z },
+        npcs: [...rigs.values()].map(rig => ({
+          id: rig.id as SceneCharacterId,
+          position: { x: rig.root.position.x, y: rig.isSeated ? 1.15 : 1.5, z: rig.root.position.z },
+          active: rig.visibleInScene,
+        })),
+        wallOccluders: occluders,
+      }),
+    };
+
+    function describeTarget(object: THREE.Object3D) {
+      const data = object.userData as { interactType?: string; characterId?: SceneCharacterId; label?: string; anchor?: string };
+      if (data.interactType === 'character' && data.characterId) {
+        const rig = rigs.get(data.characterId)!;
+        const distance = floorDistance(playerPos, rig.root.position);
+        return { label: CHARACTER_APPEARANCES[data.characterId].name, distance, kind: 'talk' as const };
+      }
+      const anchor = data.anchor ? office.anchors[data.anchor as ReachTarget] : object;
+      return { label: data.label || 'This', distance: anchorDistance(anchor), kind: 'use' as const };
+    }
+
     let disposed = false;
     let furnished = false;
     models.ready().then(missing => {
       if (disposed) return;
       furnished = true;
+      // Stand just clear of the furniture footprints that loaded with the GLBs (no visible jump:
+      // the player has not been able to move yet).
+      const free = collision.nearestFree(playerPos.x, playerPos.z, 0.25);
+      playerPos.x = free.x;
+      playerPos.z = free.z;
       workplace.addContactShadows();
       if (missing.length) console.warn('Office models unavailable', missing);
       renderer.shadowMap.needsUpdate = true;
@@ -326,22 +426,23 @@ export function OfficeViewport({
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
     let lastRaycastMs = 0;
-    let lastHoverLabel = '';
-    const edgeGeometry = new THREE.BoxGeometry(1, 1, 1);
-    const outline = new THREE.LineSegments(new THREE.EdgesGeometry(edgeGeometry),
-      new THREE.LineBasicMaterial({color:0xd7b879,transparent:true,opacity:.74,depthWrite:false}));
-    edgeGeometry.dispose();
-    outline.visible = false;
-    scene.add(outline);
-    const hoverBounds = new THREE.Box3();
-    function highlight(object: THREE.Object3D | null) {
-      outline.visible = !!object && !['character','meeting'].includes(object.userData.interactType);
-      if (!outline.visible || !object) return;
-      hoverBounds.setFromObject(object);
-      hoverBounds.getCenter(outline.position);
-      hoverBounds.getSize(outline.scale);
-      outline.scale.clampScalar(.012, 3.5);
-    }
+    let lastHoverKey = '';
+
+    const pickAt = (clientX: number, clientY: number) => {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      // Use the live HDMI stage (not last frame's visibility) so a quick second click reaches the table.
+      const hits = raycaster.intersectObjects(office.interactables, false).filter(h => isVisible(h.object)
+        && (h.object.userData.interactType !== 'meeting_hdmi' || hdmiStageRef.current === 'loose'));
+      // The table top is a broad drop zone; the HDMI connector lying on it wins when both are under the pointer.
+      if (hits[0]?.object.userData.interactType === 'meeting_table') {
+        const hdmi = hits.find(h => h.object.userData.interactType === 'meeting_hdmi');
+        if (hdmi) return hdmi.object;
+      }
+      return hits[0]?.object ?? null;
+    };
 
     const onPointerDown = (e: PointerEvent) => {
       if (controlsLockedRef.current) return;
@@ -352,9 +453,9 @@ export function OfficeViewport({
     };
 
     const onPointerMove = (e: PointerEvent) => {
-      if (controlsLockedRef.current) { outline.visible = false; return; }
+      if (controlsLockedRef.current) return;
 
-      if (dragging && (presetRef.current === 'desk' || presetRef.current === 'visitor')) {
+      if (dragging && WALKABLE_PRESETS.includes(presetRef.current)) {
         const dx = e.clientX - dragStartX;
         const dy = e.clientY - dragStartY;
         if (Math.hypot(e.clientX - pressX, e.clientY - pressY) > 4) dragMoved = true;
@@ -368,31 +469,22 @@ export function OfficeViewport({
       const now = performance.now();
       if (now - lastRaycastMs < 55) return;
       lastRaycastMs = now;
+      if (e.target !== renderer.domElement) {
+        if (lastHoverKey) { lastHoverKey = ''; setHoverTip(null); }
+        return;
+      }
 
-      const rect = renderer.domElement.getBoundingClientRect();
-      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-
-      raycaster.setFromCamera(pointer, camera);
-      const hits = raycaster.intersectObjects(office.interactables, false);
-      const validHit = hits.find(h => isVisible(h.object));
-
-      if (validHit) {
-        const data = validHit.object.userData as { label?: string };
-        highlight(validHit.object);
-        renderer.domElement.style.cursor = 'pointer';
-        const tipLabel = data.label || '';
-        if (tipLabel !== lastHoverLabel) {
-          lastHoverLabel = tipLabel;
-          setHoverTip({ label: tipLabel, x: e.clientX, y: e.clientY });
-        } else if (tipLabel) {
-          setHoverTip({ label: tipLabel, x: e.clientX, y: e.clientY });
-        }
+      const hit = pickAt(e.clientX, e.clientY);
+      if (hit) {
+        const { label, distance } = describeTarget(hit);
+        const far = distance > INTERACTION_RANGE_M;
+        renderer.domElement.style.cursor = far ? 'default' : 'pointer';
+        lastHoverKey = label;
+        setHoverTip({ label, far, x: e.clientX, y: e.clientY });
       } else {
-        highlight(null);
         renderer.domElement.style.cursor = 'grab';
-        if (lastHoverLabel) {
-          lastHoverLabel = '';
+        if (lastHoverKey) {
+          lastHoverKey = '';
           setHoverTip(null);
         }
       }
@@ -400,46 +492,22 @@ export function OfficeViewport({
 
     const onPointerUp = (e: PointerEvent) => {
       if (!dragging) return;
-      outline.visible = false;
       const wasDrag = dragMoved;
       dragging = false;
       if (wasDrag || controlsLockedRef.current) return;
 
-      const rect = renderer.domElement.getBoundingClientRect();
-      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-      raycaster.setFromCamera(pointer, camera);
-      const hits = raycaster.intersectObjects(office.interactables, false);
-      const validHit = hits.find(h => isVisible(h.object));
-      if (validHit) {
-        const data = validHit.object.userData as {
-          interactType?:
-            | 'pc_desk'
-            | 'pc_colleague'
-            | 'desk_dock'
-            | 'meeting_hdmi'
-            | 'handbook'
-            | 'phone'
-            | 'mobile_phone'
-            | 'meeting'
-            | 'character';
-          characterId?: SceneCharacterId;
-        };
-        if (
-          data.interactType === 'pc_desk' ||
-          data.interactType === 'pc_colleague' ||
-          data.interactType === 'desk_dock' ||
-          data.interactType === 'meeting_hdmi' ||
-          data.interactType === 'handbook' ||
-          data.interactType === 'phone' ||
-          data.interactType === 'mobile_phone' ||
-          data.interactType === 'meeting'
-        ) {
-          onSelectRef.current(data.interactType);
-        } else if (data.interactType === 'character' && data.characterId) {
-          onSelectRef.current(data.characterId);
-        }
+      const hit = pickAt(e.clientX, e.clientY);
+      if (!hit) return;
+      const data = hit.userData as { interactType?: SceneInteractTarget | 'character'; characterId?: SceneCharacterId };
+      const target = data.interactType === 'character' ? data.characterId : data.interactType;
+      if (!target) return;
+      // Strict reach rule: nothing opens from across the room.
+      const { label, distance, kind } = describeTarget(hit);
+      if (distance > INTERACTION_RANGE_M) {
+        onBlockedRef.current(walkCloserHint(label, distance, kind));
+        return;
       }
+      onSelectRef.current(target);
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
@@ -521,6 +589,8 @@ export function OfficeViewport({
             target = d.location === 'desk' ? waypoints.managerDeskVisit : waypoints.managerStandby;
           } else if (id === 'mock_sales') {
             target = d.location === 'standby' ? waypoints.mockSalesStandby : waypoints.bossDeskVisit;
+          } else if (d.location === 'standby') {
+            target = customerStandby(id);
           } else {
             seated = d.location === 'visitor_chair' || d.location === 'desk';
             target = seated ? waypoints.visitorChairSeat : waypoints.receptionDoor;
@@ -539,14 +609,13 @@ export function OfficeViewport({
           }
         }
         if (rig.waypoints.length === 0) {
-          if (
+          rig.isSeated =
             (id === 'boss' && (d.location === 'office' || d.location === 'meeting')) ||
             (id === 'manager' && d.location === 'meeting') ||
-            ((id === 'customer_handicraft' || id === 'customer_cafe') && d.location === 'visitor_chair')
-          ) {
-            rig.isSeated = true;
-          } else {
-            rig.isSeated = false;
+            ((id === 'customer_handicraft' || id === 'customer_cafe') && d.location === 'visitor_chair');
+          // Standing NPCs turn to face a nearby player instead of the empty desk.
+          if (!rig.isSeated && floorDistance(rig.root.position, playerPos) < 3.5) {
+            rig.facingTarget.set(playerPos.x, 1.48, playerPos.z);
           }
         }
       });
@@ -582,7 +651,32 @@ export function OfficeViewport({
     }
 
     let lastLaptopState: LaptopState | null = null;
-    let lastRoomZone: 'open' | 'meeting' = presetRef.current === 'meeting' ? 'meeting' : 'open';
+    let connectedAt = -1;
+    let hdmiDropReported = false;
+    const handWorld = new THREE.Vector3();
+    const hubWorld = new THREE.Vector3();
+    const starWorld = new THREE.Vector3();
+    const camForward = new THREE.Vector3();
+    let guideFrame = 0;
+
+    const objectiveAnchor = (target: Objective['target']): { object: THREE.Object3D; lift: number } | null => {
+      if (!target) return null;
+      if (target.startsWith('npc:')) {
+        const rig = rigs.get(target.slice(4) as SceneCharacterId);
+        return rig && rig.visibleInScene ? { object: rig.root, lift: 2.05 } : null;
+      }
+      const lState = laptopStateRef.current;
+      switch (target) {
+        case 'handbook': return { object: office.anchors.handbook, lift: 0.15 };
+        case 'laptop': return { object: lState === 'meeting_table' ? office.anchors.meeting_laptop : office.anchors.pc_desk, lift: 0.36 };
+        case 'desk_phone': return { object: office.anchors.phone, lift: 0.2 };
+        case 'smartphone': return { object: office.anchors.mobile_phone, lift: 0.14 };
+        case 'side_pc': return { object: office.anchors.pc_colleague, lift: 0.45 };
+        case 'hdmi_connector': return { object: office.anchors.meeting_hdmi, lift: 0.28 };
+        case 'meeting_table': return { object: office.anchors.meeting_table, lift: 0.3 };
+        default: return null;
+      }
+    };
 
     const tick = () => {
       if (disposed) return;
@@ -596,36 +690,12 @@ export function OfficeViewport({
       const currentPreset = presetRef.current;
       const currentViewMode = viewModeRef.current;
 
-      // Clean room transition when entering or leaving Meeting Room
-      const nextRoomZone = currentPreset === 'meeting' ? 'meeting' : 'open';
-      if (nextRoomZone !== lastRoomZone) {
-        lastRoomZone = nextRoomZone;
-        if (nextRoomZone === 'meeting') {
-          playerPos.copy(layout.presenter);
-          playerYaw = layout.meetingYaw;
-          wasInMeetingRoom = true;
-          const cutPreset = presets.meeting;
-          camera.position.copy(cutPreset.pos);
-          currentLook.copy(cutPreset.look);
-        } else {
-          playerPos.copy(layout.spawn);
-          playerYaw = 0;
-          lookPitch = -0.32;
-          wasInMeetingRoom = false;
-          const cutPreset = presets.desk;
-          camera.position.copy(cutPreset.pos);
-          currentLook.copy(cutPreset.look);
-        }
-      }
-
-      // WASD / Arrow walking in free open-office view (desk or visitor)
+      // WASD / Arrow walking. The meeting room is part of the office: the player walks in and
+      // out on their own, and the camera never cuts or moves them.
       let isPlayerMoving = false;
-      const canWalk =
-        furnished && !controlsLockedRef.current &&
-        (currentPreset === 'desk' || currentPreset === 'visitor');
+      const canWalk = furnished && !controlsLockedRef.current && WALKABLE_PRESETS.includes(currentPreset);
 
       if (canWalk) {
-        // Turn with Q / E
         if (keysDown.has('KeyQ')) playerYaw += dt * 1.9;
         if (keysDown.has('KeyE')) playerYaw -= dt * 1.9;
 
@@ -649,7 +719,7 @@ export function OfficeViewport({
           const rightZ = -Math.sin(playerYaw);
 
           const nextX = playerPos.x + (forwardX * nf + rightX * ns) * speed * walkSeconds;
-          const nextZ = playerPos.z + (forwardZ * nf + rightZ * ns) * speed * dt;
+          const nextZ = playerPos.z + (forwardZ * nf + rightZ * ns) * speed * walkSeconds;
 
           const resolved = collision.move(playerPos.x, playerPos.z, nextX - playerPos.x, nextZ - playerPos.z, 0.25);
           playerPos.x = resolved.x;
@@ -658,35 +728,33 @@ export function OfficeViewport({
           const room = layout.meetingBounds;
           const inside = resolved.x >= room.minX && resolved.x <= room.maxX && resolved.z >= room.minZ && resolved.z <= room.maxZ;
           if (inside && !wasInMeetingRoom) onWalkIntoMeetingRef.current();
+          if (!inside && wasInMeetingRoom) onWalkOutOfMeetingRef.current();
           wasInMeetingRoom = inside;
         }
       } else {
         keysDown.clear();
       }
 
-      // Show animated 3D Player Avatar in 3rd-person view (hidden in 1st-person or close-up PC/Phone)
-      const showAvatar =
-        currentViewMode === 'third' &&
-        currentPreset !== 'pc' &&
-        currentPreset !== 'phone';
-      playerRig.root.visible = showAvatar;
-      if (showAvatar) {
-        updatePlayerAvatarRig(playerRig, playerPos, playerYaw, isPlayerMoving, dt, elapsed);
-      }
+      // The avatar rig always updates (its anchors carry the laptop and cable in 1st person too).
+      const lState = laptopStateRef.current;
+      const stage = hdmiStageRef.current;
+      updatePlayerAvatarRig(playerRig, playerPos, playerYaw, isPlayerMoving, dt, elapsed, {
+        carryingLaptop: lState === 'carrying',
+        holdingCable: stage === 'held',
+      });
+      playerRig.root.visible = currentViewMode === 'third' && currentPreset !== 'pc' && currentPreset !== 'phone';
+      playerRig.root.updateMatrixWorld(true);
 
-      // Compute Camera Target for 1st-Person vs 3rd-Person & Presets
+      // Camera
       if (previewRef.current) {
         targetCamPos.set(3.8, 2.3, 6.65);
         targetLookPos.set(-4.8, 1, -3.4);
       } else if (currentPreset === 'pc' || currentPreset === 'phone') {
+        // Close-up on the device the player is standing at (they are already within reach).
         const preset = presets[currentPreset];
         targetCamPos.copy(preset.pos);
         targetLookPos.copy(preset.look);
-      } else if (currentPreset === 'meeting') {
-        targetCamPos.copy(currentViewMode === 'third' ? layout.meetingThirdCamera : presets.meeting.pos);
-        targetLookPos.copy(laptopStateRef.current === 'meeting_table' ? layout.display : presets.meeting.look);
       } else {
-        // Open Office walking/standing camera (1st vs 3rd person)
         const forwardX = -Math.sin(playerYaw);
         const forwardZ = -Math.cos(playerYaw);
 
@@ -719,26 +787,46 @@ export function OfficeViewport({
       currentLook.lerp(targetLookPos, camDamp);
       camera.lookAt(currentLook);
 
-      // Sync 3D Laptop, Desk Dock & Meeting Room HDMI Cable visibility and labels
-      const lState = laptopStateRef.current;
+      // Laptop placement: desk, carried on the forearms, or on the meeting table.
       if (lState !== lastLaptopState) {
         office.setDockedDisplays(lState === 'desk');
+        if (lState === 'meeting_table') connectedAt = elapsed;
         lastLaptopState = lState;
       }
       office.deskLaptopGroup.visible = lState === 'desk';
       office.deskDockHitProxy.visible = lState === 'carrying';
       office.meetingLaptopGroup.visible = lState === 'meeting_table';
-      office.meetingHdmiLooseGroup.visible = lState !== 'meeting_table';
+      office.meetingTableHit.visible = lState === 'carrying';
       carriedLaptopMesh.visible = lState === 'carrying';
+      if (carriedLaptopMesh.visible) {
+        playerRig.carryAnchor.getWorldPosition(carriedLaptopMesh.position);
+        playerRig.carryAnchor.getWorldQuaternion(carriedLaptopMesh.quaternion);
+      }
+      office.smartphone.visible = !smartphoneHeldRef.current;
 
-      office.meetingHdmiHitProxy.userData.label =
-        lState === 'carrying'
-          ? 'Click to Plug Laptop into HDMI Cable'
-          : 'HDMI Cable (Carry Laptop from Desk First)';
-      const hdmiHex =
-        lState === 'meeting_table' ? 0x10b981 : lState === 'carrying' ? 0x38bdf8 : 0xf59e0b;
+      // HDMI: loose on the table, in the player's hand (cable stays in the hub), or plugged in.
+      office.meetingHdmiLooseGroup.visible = stage === 'loose';
+      office.meetingHdmiHitProxy.visible = stage === 'loose';
+      if (stage === 'held') {
+        playerRig.rightHand.getWorldPosition(handWorld);
+        office.setHeldCable(handWorld, playerYaw + Math.PI);
+        office.hubPortWorld(hubWorld);
+        if (floorDistance(hubWorld, playerPos) > HDMI_CABLE_REACH_M) {
+          if (!hdmiDropReported) { hdmiDropReported = true; onHdmiDroppedRef.current(); }
+        } else {
+          hdmiDropReported = false;
+        }
+      } else {
+        office.setHeldCable(null);
+        hdmiDropReported = false;
+      }
+      const hdmiHex = lState === 'meeting_table' ? 0x10b981 : stage === 'held' ? 0x38bdf8 : 0xf59e0b;
       office.meetingHdmiLedMat.color.setHex(hdmiHex);
       office.meetingHdmiLedMat.emissive.setHex(hdmiHex);
+      // Port light pulses for two seconds after plugging in, then stays softly lit.
+      const sinceConnect = elapsed - connectedAt;
+      office.portGlowMat.emissiveIntensity = lState !== 'meeting_table' ? 0
+        : sinceConnect < 2 ? 1.2 + Math.sin(sinceConnect * 14) * 0.8 : 0.9;
 
       // Animate desk telephone handset lift + LED color
       const phoneLiftY = phoneActiveRef.current ? 0.19 : 0.082;
@@ -748,13 +836,33 @@ export function OfficeViewport({
       office.phoneLedMat.color.setHex(phoneActiveRef.current ? 0xf59e0b : 0x10b981);
       office.phoneLedMat.emissive.setHex(phoneActiveRef.current ? 0xf59e0b : 0x10b981);
 
-      // Sync and animate articulated NPCs looking toward the player's actual position
+      // NPCs look toward the player's actual position
       syncCharacterTargets();
       playerHeadPos.set(playerPos.x, 1.48, playerPos.z);
-
       rigs.forEach((rig) => {
         updateCharacterRig(rig, dt, elapsed, playerHeadPos);
       });
+
+      // Objective marker and the HUD direction arrow, both from the real world target.
+      const anchor = previewRef.current ? null : objectiveAnchor(objectiveRef.current?.target ?? null);
+      const star = office.objectiveStar;
+      star.visible = !!anchor;
+      if (anchor) {
+        anchor.object.getWorldPosition(starWorld);
+        star.position.set(starWorld.x, starWorld.y + anchor.lift + Math.sin(elapsed * 2.4) * 0.025, starWorld.z);
+        const near = floorDistance(starWorld, playerPos);
+        (star.material as THREE.SpriteMaterial).opacity = near < 1.1 ? 0.45 : 0.9;
+        if (++guideFrame % 4 === 0) {
+          camera.getWorldDirection(camForward);
+          const toX = starWorld.x - camera.position.x;
+          const toZ = starWorld.z - camera.position.z;
+          const bearing = Math.atan2(camForward.x * toZ - camForward.z * toX, camForward.x * toX + camForward.z * toZ);
+          if (guideArrowRef.current) guideArrowRef.current.style.transform = `rotate(${bearing.toFixed(3)}rad)`;
+          if (guideDistanceRef.current) guideDistanceRef.current.textContent = formatGuideDistance(near);
+        }
+      } else if (guideDistanceRef.current && guideDistanceRef.current.textContent) {
+        guideDistanceRef.current.textContent = '';
+      }
 
       renderer.render(scene, camera);
 
@@ -769,6 +877,7 @@ export function OfficeViewport({
 
     return () => {
       disposed = true;
+      worldRef.current = null;
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
@@ -792,6 +901,8 @@ export function OfficeViewport({
     };
   }, [role]);
 
+  const showGuide = !preview && !controlsLocked && objective;
+
   return (
     <div className="relative w-full h-full overflow-hidden">
       <div
@@ -800,13 +911,41 @@ export function OfficeViewport({
         aria-busy={!webglFallback && assetStatus === "loading"}
         className="w-full h-full"
       />
+      {showGuide && (
+        <div
+          role="status"
+          aria-label="Current task"
+          data-testid="objective-guide"
+          data-objective={objective.id}
+          className="pointer-events-none fixed top-4 left-4 z-30 max-w-[300px] rounded-xl bg-stone-950/72 border border-white/10 px-3.5 py-2.5 text-stone-100 shadow-lg"
+        >
+          <div className="flex items-start gap-2.5">
+            <svg aria-hidden="true" viewBox="0 0 24 24" className="w-4 h-4 mt-0.5 shrink-0 text-amber-300" fill="currentColor">
+              <path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z" />
+            </svg>
+            <div className="min-w-0">
+              <p className="text-[13px] font-semibold leading-snug">{objective.title}</p>
+              <p className="text-[11.5px] text-stone-300 leading-snug mt-0.5">{objective.detail}</p>
+            </div>
+          </div>
+          {objective.target && (
+            <div className="mt-1.5 pl-6.5 flex items-center gap-1.5 text-[11px] text-amber-200/90">
+              <svg ref={guideArrowRef} aria-hidden="true" viewBox="0 0 24 24" className="w-3.5 h-3.5 transition-transform duration-150"
+                fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M12 19V5M5.5 11.5L12 5l6.5 6.5" />
+              </svg>
+              <span ref={guideDistanceRef} />
+            </div>
+          )}
+        </div>
+      )}
       {(webglFallback || assetStatus === "partial") && (
-        <div className={webglFallback ? "absolute inset-0 grid place-content-center bg-stone-200 text-center text-stone-700" : "absolute left-3 top-20 rounded-lg bg-white/95 p-3 text-stone-800"}>
-          <p role="status" className="font-semibold">{webglFallback ? "3D Office View Unavailable" : "Some office models could not load."}</p>
-          {!controlsLocked && cameraPreset !== "meeting" && (
+        <div className={webglFallback ? "absolute inset-0 grid place-content-center bg-stone-200 text-center text-stone-700" : "absolute left-3 bottom-24 rounded-lg bg-white/95 px-3 py-2 text-xs text-stone-800"}>
+          <p role="status" className="font-semibold">{webglFallback ? "The 3D office can't run on this device." : "Some office models could not load."}</p>
+          {webglFallback && !controlsLocked && (
             <nav aria-label="Office tools" className="mt-3 flex flex-wrap justify-center gap-2 px-4">
               {([["pc_desk", "Work laptop"], ["pc_colleague", "Side PC"], ["handbook", "Handbook"],
-                ["phone", "Desk phone"], ["mobile_phone", "My phone"], ["meeting", "Meeting room"]] as const).map(([target, label]) => (
+                ["phone", "Desk phone"], ["mobile_phone", "Your phone"], ["meeting", "Meeting room"]] as const).map(([target, label]) => (
                 <button key={target} type="button" onClick={() => onSelectObject(target)}
                   className="rounded-lg bg-stone-800 px-3 py-2 text-sm text-white">{label}</button>
               ))}
@@ -816,10 +955,11 @@ export function OfficeViewport({
       )}
       {hoverTip && !controlsLocked && (
         <div
-          className="pointer-events-none fixed z-30 px-2.5 py-1 rounded bg-stone-900/92 text-stone-50 text-xs font-medium tracking-tight shadow-sm whitespace-nowrap"
+          className="pointer-events-none fixed z-30 px-2 py-0.5 rounded bg-stone-900/85 text-stone-50 text-[11.5px] font-medium tracking-tight whitespace-nowrap"
           style={{ left: hoverTip.x + 14, top: hoverTip.y - 12 }}
         >
           {hoverTip.label}
+          {hoverTip.far && <span className="text-stone-400 font-normal"> · walk closer</span>}
         </div>
       )}
     </div>

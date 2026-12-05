@@ -2,12 +2,12 @@ import * as THREE from 'three';
 import type { NpcAction, NpcEmotion, SceneCharacterId } from '../types/simulation';
 
 export interface CharacterAppearance {
-  id: SceneCharacterId;
+  id: SceneCharacterId | 'player';
   name: string;
   roleLabel: string;
   skinHex: number;
   hairHex: number;
-  hairStyle: 'executive' | 'bob' | 'bun' | 'sharp' | 'casual';
+  hairStyle: 'executive' | 'bob' | 'bun' | 'sharp' | 'casual' | 'short';
   jacketHex: number;
   shirtHex: number;
   pantsHex: number;
@@ -95,8 +95,23 @@ export const CHARACTER_APPEARANCES: Record<SceneCharacterId, CharacterAppearance
   },
 };
 
+// The student intern. Deliberately unlike Sales Alex so Sales mode never shows a second Alex.
+export const PLAYER_APPEARANCE: CharacterAppearance = {
+  id: 'player',
+  name: 'You',
+  roleLabel: 'Intern',
+  skinHex: 0xc48b66,
+  hairHex: 0x14110f,
+  hairStyle: 'short',
+  jacketHex: 0x1f3a52,
+  shirtHex: 0xf2f4f6,
+  pantsHex: 0x2f343b,
+  shoeHex: 0x1c1a19,
+  heightScale: 1.0,
+};
+
 export interface CharacterRig {
-  id: SceneCharacterId;
+  id: SceneCharacterId | 'player';
   root: THREE.Group;
   bodyPivot: THREE.Group;
   torso: THREE.Group;
@@ -110,6 +125,9 @@ export interface CharacterRig {
   leftKnee: THREE.Group;
   rightHip: THREE.Group;
   rightKnee: THREE.Group;
+  // Hand tips. In the rig's local frame +Z is forward, so the -X arm is the anatomical right.
+  leftHand: THREE.Group;
+  rightHand: THREE.Group;
   contactShadow: THREE.Mesh;
   // Pathfinding & state
   waypoints: THREE.Vector3[];
@@ -127,7 +145,14 @@ export function buildCharacterRig(
   id: SceneCharacterId,
   contactShadowTex: THREE.CanvasTexture
 ): CharacterRig {
-  const cfg = CHARACTER_APPEARANCES[id];
+  return buildRigFromAppearance(CHARACTER_APPEARANCES[id], contactShadowTex);
+}
+
+function buildRigFromAppearance(
+  cfg: CharacterAppearance,
+  contactShadowTex: THREE.CanvasTexture
+): CharacterRig {
+  const id = cfg.id;
   const root = new THREE.Group();
   root.name = `character_${id}`;
 
@@ -377,6 +402,9 @@ export function buildCharacterRig(
     hand.scale.set(0.85, 1.1, 0.7);
     hand.position.y = -0.265;
     elbow.add(hand);
+    const handAnchor = new THREE.Group();
+    handAnchor.position.y = -0.285;
+    elbow.add(handAnchor);
 
     if (withClipboard) {
       const board = new THREE.Mesh(
@@ -395,7 +423,7 @@ export function buildCharacterRig(
       board.add(page);
     }
 
-    return { shoulder, elbow };
+    return { shoulder, elbow, handAnchor };
   };
 
   const leftArm = buildArm(-1, false);
@@ -456,6 +484,8 @@ export function buildCharacterRig(
     leftKnee: leftLeg.knee,
     rightHip: rightLeg.hip,
     rightKnee: rightLeg.knee,
+    leftHand: rightArm.handAnchor,
+    rightHand: leftArm.handAnchor,
     contactShadow,
     waypoints: [],
     facingTarget: new THREE.Vector3(0, 1.2, 2.2),
@@ -650,30 +680,24 @@ export interface PlayerAvatarRig {
   leftKnee: THREE.Group;
   rightHip: THREE.Group;
   rightKnee: THREE.Group;
+  // Anatomical right hand tip (holds the loose HDMI connector).
+  rightHand: THREE.Group;
+  // Resting point for a closed laptop held flat on both forearms.
+  carryAnchor: THREE.Group;
   walkPhase: number;
 }
 
 export function buildPlayerAvatarRig(contactShadowTex: THREE.CanvasTexture): PlayerAvatarRig {
-  const base = buildCharacterRig('mock_sales', contactShadowTex);
+  const base = buildRigFromAppearance(PLAYER_APPEARANCE, contactShadowTex);
   base.root.name = 'player_avatar';
-  // Hide NPC hit proxy so player doesn't click themselves in 3rd-person
-  base.hitProxy.visible = false;
+  // The player never clicks themselves.
   base.root.remove(base.hitProxy);
 
-  // Give player a crisp slate-navy intern cardigan / smart-casual look distinct from Alex
-  const playerJacket = new THREE.MeshStandardMaterial({ color: 0x1f3a52, roughness: 0.7, metalness: 0.05 });
-  base.torso.traverse((obj) => {
-    if (obj instanceof THREE.Mesh) {
-      const mat = obj.material as THREE.MeshStandardMaterial;
-      if (mat && mat.color && mat.color.getHex() === 0x4f6d7a) {
-        obj.material = playerJacket;
-      }
-      // Hide Alex's clipboard on player avatar
-      if (mat && mat.color && (mat.color.getHex() === 0x334155 || mat.color.getHex() === 0xf8fafc)) {
-        obj.visible = false;
-      }
-    }
-  });
+  // Forearm top when both arms hold the laptop out in front (see the carry pose below).
+  const carryAnchor = new THREE.Group();
+  carryAnchor.name = 'player_carry_anchor';
+  carryAnchor.position.set(0, 0.2, 0.27);
+  base.torso.add(carryAnchor);
 
   return {
     root: base.root,
@@ -688,8 +712,15 @@ export function buildPlayerAvatarRig(contactShadowTex: THREE.CanvasTexture): Pla
     leftKnee: base.leftKnee,
     rightHip: base.rightHip,
     rightKnee: base.rightKnee,
+    rightHand: base.rightHand,
+    carryAnchor,
     walkPhase: 0,
   };
+}
+
+export interface PlayerPose {
+  carryingLaptop: boolean;
+  holdingCable: boolean;
 }
 
 export function updatePlayerAvatarRig(
@@ -698,40 +729,38 @@ export function updatePlayerAvatarRig(
   facingYaw: number,
   isMoving: boolean,
   dt: number,
-  elapsed: number
+  elapsed: number,
+  pose: PlayerPose = { carryingLaptop: false, holdingCable: false }
 ): void {
   const damp = 1 - Math.exp(-10 * dt);
+  const lerp = THREE.MathUtils.lerp;
   rig.root.position.set(pos.x, 0, pos.z);
   rig.root.rotation.y = lerpAngle(rig.root.rotation.y, facingYaw + Math.PI, damp);
 
-  if (isMoving) {
-    rig.walkPhase += dt * 8.6;
-    const swing = Math.sin(rig.walkPhase) * 0.48;
-    rig.bodyPivot.position.y = THREE.MathUtils.lerp(
-      rig.bodyPivot.position.y,
-      Math.abs(Math.sin(rig.walkPhase)) * 0.032,
-      damp
-    );
-    rig.leftHip.rotation.x = THREE.MathUtils.lerp(rig.leftHip.rotation.x, swing, damp);
-    rig.rightHip.rotation.x = THREE.MathUtils.lerp(rig.rightHip.rotation.x, -swing, damp);
-    rig.leftKnee.rotation.x = THREE.MathUtils.lerp(rig.leftKnee.rotation.x, Math.max(0, -swing * 0.9), damp);
-    rig.rightKnee.rotation.x = THREE.MathUtils.lerp(rig.rightKnee.rotation.x, Math.max(0, swing * 0.9), damp);
-    rig.leftShoulder.rotation.x = THREE.MathUtils.lerp(rig.leftShoulder.rotation.x, -swing * 0.65, damp);
-    rig.rightShoulder.rotation.x = THREE.MathUtils.lerp(rig.rightShoulder.rotation.x, swing * 0.65, damp);
-    rig.leftElbow.rotation.x = THREE.MathUtils.lerp(rig.leftElbow.rotation.x, -0.25, damp);
-    rig.rightElbow.rotation.x = THREE.MathUtils.lerp(rig.rightElbow.rotation.x, -0.25, damp);
-  } else {
-    rig.bodyPivot.position.y = THREE.MathUtils.lerp(rig.bodyPivot.position.y, 0, damp);
-    rig.leftHip.rotation.x = THREE.MathUtils.lerp(rig.leftHip.rotation.x, 0, damp);
-    rig.rightHip.rotation.x = THREE.MathUtils.lerp(rig.rightHip.rotation.x, 0, damp);
-    rig.leftKnee.rotation.x = THREE.MathUtils.lerp(rig.leftKnee.rotation.x, 0, damp);
-    rig.rightKnee.rotation.x = THREE.MathUtils.lerp(rig.rightKnee.rotation.x, 0, damp);
-    rig.leftShoulder.rotation.x = THREE.MathUtils.lerp(rig.leftShoulder.rotation.x, 0.04, damp);
-    rig.rightShoulder.rotation.x = THREE.MathUtils.lerp(rig.rightShoulder.rotation.x, 0.04, damp);
-    rig.leftElbow.rotation.x = THREE.MathUtils.lerp(rig.leftElbow.rotation.x, -0.1, damp);
-    rig.rightElbow.rotation.x = THREE.MathUtils.lerp(rig.rightElbow.rotation.x, -0.1, damp);
-  }
+  const swing = isMoving ? Math.sin((rig.walkPhase += dt * 8.6)) * 0.48 : 0;
+  rig.bodyPivot.position.y = lerp(rig.bodyPivot.position.y, isMoving ? Math.abs(swing / 0.48) * 0.032 : 0, damp);
+  rig.leftHip.rotation.x = lerp(rig.leftHip.rotation.x, swing, damp);
+  rig.rightHip.rotation.x = lerp(rig.rightHip.rotation.x, -swing, damp);
+  rig.leftKnee.rotation.x = lerp(rig.leftKnee.rotation.x, Math.max(0, -swing * 0.9), damp);
+  rig.rightKnee.rotation.x = lerp(rig.rightKnee.rotation.x, Math.max(0, swing * 0.9), damp);
+
+  // Arms: rig "left*" is the -X arm (anatomical right), rig "right*" the +X arm.
+  // Carrying: both upper arms slightly forward, forearms level, so the laptop rests on them.
+  const armTargets = pose.carryingLaptop
+    ? { a: -0.32, b: -0.32, ea: -1.22, eb: -1.22 }
+    : pose.holdingCable
+      ? { a: -0.55, b: isMoving ? swing * 0.65 : 0.04, ea: -0.75, eb: isMoving ? -0.25 : -0.1 }
+      : isMoving
+        ? { a: -swing * 0.65, b: swing * 0.65, ea: -0.25, eb: -0.25 }
+        : { a: 0.04, b: 0.04, ea: -0.1, eb: -0.1 };
+  rig.leftShoulder.rotation.x = lerp(rig.leftShoulder.rotation.x, armTargets.a, damp);
+  rig.rightShoulder.rotation.x = lerp(rig.rightShoulder.rotation.x, armTargets.b, damp);
+  rig.leftElbow.rotation.x = lerp(rig.leftElbow.rotation.x, armTargets.ea, damp);
+  rig.rightElbow.rotation.x = lerp(rig.rightElbow.rotation.x, armTargets.eb, damp);
+  // Tuck the arms in a touch while carrying so the forearms sit under the laptop edges.
+  const tuck = pose.carryingLaptop ? 0.06 : 0;
+  rig.leftShoulder.rotation.z = lerp(rig.leftShoulder.rotation.z, tuck, damp);
+  rig.rightShoulder.rotation.z = lerp(rig.rightShoulder.rotation.z, -tuck, damp);
 
   rig.torso.position.y = 0.94 + Math.sin(elapsed * 2.2) * 0.01;
 }
-

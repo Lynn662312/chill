@@ -1,11 +1,14 @@
 import { ArrowRight, RotateCcw } from 'lucide-react';
-import type { EvaluationReport, RoleType } from '../types/simulation';
+import type { EvaluationReport, RoleType, SimulationMemory } from '../types/simulation';
+import { LearningJournal } from './LearningJournal';
 
 interface EvaluationReportViewProps {
   role: RoleType;
   report: EvaluationReport;
   onTryOtherRole: (nextRole: RoleType) => void;
   onReplay: () => void;
+  memory: SimulationMemory;
+  onReflection: (reflection: NonNullable<SimulationMemory['reflection']>) => void;
 }
 
 export function EvaluationReportView({
@@ -13,6 +16,8 @@ export function EvaluationReportView({
   report,
   onTryOtherRole,
   onReplay,
+  memory,
+  onReflection,
 }: EvaluationReportViewProps) {
   const otherRole: RoleType = role === 'sales' ? 'analyst' : 'sales';
   const metrics = [
@@ -28,14 +33,14 @@ export function EvaluationReportView({
         <header className="flex items-center justify-between border-b border-stone-200 pb-4">
           <span className="text-base font-bold tracking-tight text-stone-900">CareerSim</span>
           <span className="text-xs text-stone-500">
-            {role === 'sales' ? 'Sales Executive' : 'Product Analyst'} · Score Report
+            Day 1 · {role === 'sales' ? 'Sales Executive' : 'Product Analyst'}
           </span>
         </header>
 
         {/* Estimated Score out of 100 */}
         <section className="bg-white border border-stone-200 rounded-xl p-7 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-6">
           <div>
-            <p className="text-xs font-medium text-stone-500">Your Score</p>
+            <p className="text-xs font-medium text-stone-500">Your score</p>
             <div className="mt-1 flex items-baseline gap-1.5">
               <span
                 data-testid="overall-score"
@@ -70,7 +75,7 @@ export function EvaluationReportView({
         {/* 2 Sentences Great + 2 Sentences Improve */}
         <section className="grid grid-cols-1 md:grid-cols-2 gap-5">
           <div className="bg-white border border-stone-200 rounded-xl p-6 space-y-2.5">
-            <h2 className="text-sm font-semibold text-emerald-800">What you did great</h2>
+            <h2 className="text-sm font-semibold text-emerald-800">What went well</h2>
             <p className="text-sm text-stone-700 leading-relaxed">{report.whatYouDidGreat}</p>
           </div>
           <div className="bg-white border border-stone-200 rounded-xl p-6 space-y-2.5">
@@ -82,7 +87,7 @@ export function EvaluationReportView({
         {/* Career Fit (2 Simple Sentences) */}
         <section className="bg-white border border-stone-200 rounded-xl p-6 space-y-2">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-stone-900">Career Fit</h2>
+            <h2 className="text-sm font-semibold text-stone-900">Career fit</h2>
             <span className="text-xs font-semibold text-stone-700">
               {report.careerFitRole === 'sales' ? 'Sales Executive' : 'Product Analyst'}
             </span>
@@ -90,6 +95,9 @@ export function EvaluationReportView({
           <p className="text-sm text-stone-600 leading-relaxed">{report.careerFitExplanation}</p>
         </section>
 
+        <section className="bg-white border border-stone-200 rounded-xl p-6">
+          <LearningJournal memory={memory} onReflection={onReflection} />
+        </section>
         {/* Actions */}
         <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
           <button
@@ -98,7 +106,7 @@ export function EvaluationReportView({
             className="px-5 py-2.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-sm font-semibold flex items-center gap-2 cursor-pointer"
           >
             <RotateCcw className="w-4 h-4" />
-            <span>Retry</span>
+            <span>Play again</span>
           </button>
 
           <button
@@ -106,7 +114,7 @@ export function EvaluationReportView({
             onClick={() => onTryOtherRole(otherRole)}
             className="px-5 py-2.5 rounded-lg bg-stone-900 hover:bg-stone-800 text-white text-sm font-semibold flex items-center gap-2 cursor-pointer"
           >
-            <span>Try {otherRole === 'sales' ? 'Sales Executive' : 'Product Analyst'}</span>
+            <span>Try {otherRole === 'sales' ? 'Sales Executive' : 'Product Analyst'} next</span>
             <ArrowRight className="w-4 h-4" />
           </button>
         </div>
