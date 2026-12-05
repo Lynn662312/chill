@@ -1,0 +1,30 @@
+name: Maya (Product Analyst Player Avatar)
+id: product-analyst
+model: model.vrm
+tags: [character, player-avatar]
+idle_action: Idle_Stand
+procedural: true
+alias:
+  stand: Idle_Stand
+  sit: Idle_Sit
+  walk: Walk
+  walk_fast: Walk_Fast
+  pointing: Point_Both_Hands
+  point: Point_Right
+  clothes: Fix_Clothes
+  scratch: Scratch_Head
+  cross: Cross_Arms
+  scold: Hands_On_Hips
+  talk: Talk_Gesture
+  big_dream: Talk_Excited
+  nod: Nod_Agree
+  shake: Shake_Head_No
+  wave: Wave_Greeting
+  sigh: Facepalm_Sigh
+  praise: Thumbs_Up_Praise
+  watch: Look_Watch_Impatient
+  laptop: Carry_Laptop
+  hdmi: Plug_HDMI
+ai:
+  enabled: false
+voice: none

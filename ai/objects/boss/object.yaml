@@ -1,0 +1,83 @@
+name: Boss Richard
+id: boss
+model: model.vrm
+tags: [character, staff, leadership]
+idle_action: Idle_Stand
+procedural: true
+persona: persona.md
+brain:
+  - provider: openai
+    model: gpt-4o-mini
+    api_key: "$OPENAI_API_KEY"
+    think: false
+    timeout_ms: 10000
+  - provider: ollama
+    model: qwen3:8b
+    base_url: http://127.0.0.1:11434/v1
+    think: false
+    timeout_ms: 20000
+ai:
+  enabled: true
+  max_tokens: 180
+  history: 8
+  temperature: 0.75
+  actions:
+    - Idle_Stand
+    - Idle_Sit
+    - Walk
+    - Walk_Fast
+    - Point_Both_Hands
+    - Point_Right
+    - Fix_Clothes
+    - Scratch_Head
+    - Cross_Arms
+    - Hands_On_Hips
+    - Talk_Gesture
+    - Talk_Excited
+    - Nod_Agree
+    - Shake_Head_No
+    - Wave_Greeting
+    - Facepalm_Sigh
+    - Thumbs_Up_Praise
+    - Look_Watch_Impatient
+    - Carry_Laptop
+    - Plug_HDMI
+  expressions:
+    - neutral
+    - happy
+    - angry
+    - sad
+    - surprised
+    - relaxed
+alias:
+  stand: Idle_Stand
+  sit: Idle_Sit
+  walk: Walk
+  walk_fast: Walk_Fast
+  pointing: Point_Both_Hands
+  point: Point_Right
+  clothes: Fix_Clothes
+  scratch: Scratch_Head
+  cross: Cross_Arms
+  scold: Hands_On_Hips
+  talk: Talk_Gesture
+  big_dream: Talk_Excited
+  nod: Nod_Agree
+  shake: Shake_Head_No
+  wave: Wave_Greeting
+  sigh: Facepalm_Sigh
+  praise: Thumbs_Up_Praise
+  watch: Look_Watch_Impatient
+  laptop: Carry_Laptop
+  hdmi: Plug_HDMI
+voice:
+  provider: elevenlabs
+  api_key: "$ELEVENLABS_API_KEY"
+  voice_id: JBFqnCBsd6RMkjVDRZzb
+  model: eleven_flash_v2_5
+  speed: 1.04
+  fallback:
+    preset: man
+    pitch: 0.82
+    rate: 0.98
+    lang: en-GB

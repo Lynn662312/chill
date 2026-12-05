@@ -1,0 +1,32 @@
+{
+  "actions": [
+    {
+      "duration_ms": 1000,
+      "name": "Idle_Stand",
+      "source": "clip"
+    }
+  ],
+  "bones": [],
+  "expressions": [],
+  "has_voice_ref": false,
+  "manifest_version": 1,
+  "model_type": "glb",
+  "mouth": [],
+  "object_id": "rejector-abang-farid",
+  "parts": [
+    {
+      "kind": "node",
+      "name": "PhoneProxy"
+    },
+    {
+      "kind": "mesh",
+      "name": "PhoneProxyMesh"
+    }
+  ],
+  "scanner_version": "0.1.0",
+  "sounds": [],
+  "source_hashes": {
+    "model.glb": "4b2bffb25fefef34954ec2dc1eafe6ca71966fc896b03d1357e89c3b37964989"
+  },
+  "warnings": []
+}

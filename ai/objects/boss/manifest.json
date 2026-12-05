@@ -1,0 +1,287 @@
+{
+  "actions": [
+    {
+      "duration_ms": 2000,
+      "file": "animations/Carry_Laptop.vrma",
+      "name": "Carry_Laptop",
+      "source": "vrma"
+    },
+    {
+      "duration_ms": 2167,
+      "file": "animations/Cross_Arms.vrma",
+      "name": "Cross_Arms",
+      "source": "vrma"
+    },
+    {
+      "duration_ms": 1833,
+      "file": "animations/Facepalm_Sigh.vrma",
+      "name": "Facepalm_Sigh",
+      "source": "vrma"
+    },
+    {
+      "duration_ms": 1833,
+      "file": "animations/Fix_Clothes.vrma",
+      "name": "Fix_Clothes",
+      "source": "vrma"
+    },
+    {
+      "duration_ms": 2000,
+      "file": "animations/Hands_On_Hips.vrma",
+      "name": "Hands_On_Hips",
+      "source": "vrma"
+    },
+    {
+      "duration_ms": 3000,
+      "file": "animations/Idle_Sit.vrma",
+      "name": "Idle_Sit",
+      "source": "vrma"
+    },
+    {
+      "duration_ms": 3000,
+      "file": "animations/Idle_Stand.vrma",
+      "name": "Idle_Stand",
+      "source": "vrma"
+    },
+    {
+      "duration_ms": 1667,
+      "file": "animations/Look_Watch_Impatient.vrma",
+      "name": "Look_Watch_Impatient",
+      "source": "vrma"
+    },
+    {
+      "duration_ms": 1167,
+      "file": "animations/Nod_Agree.vrma",
+      "name": "Nod_Agree",
+      "source": "vrma"
+    },
+    {
+      "duration_ms": 2000,
+      "file": "animations/Plug_HDMI.vrma",
+      "name": "Plug_HDMI",
+      "source": "vrma"
+    },
+    {
+      "duration_ms": 1583,
+      "file": "animations/Point_Both_Hands.vrma",
+      "name": "Point_Both_Hands",
+      "source": "vrma"
+    },
+    {
+      "duration_ms": 1417,
+      "file": "animations/Point_Right.vrma",
+      "name": "Point_Right",
+      "source": "vrma"
+    },
+    {
+      "duration_ms": 1833,
+      "file": "animations/Scratch_Head.vrma",
+      "name": "Scratch_Head",
+      "source": "vrma"
+    },
+    {
+      "duration_ms": 1333,
+      "file": "animations/Shake_Head_No.vrma",
+      "name": "Shake_Head_No",
+      "source": "vrma"
+    },
+    {
+      "duration_ms": 2000,
+      "file": "animations/Talk_Excited.vrma",
+      "name": "Talk_Excited",
+      "source": "vrma"
+    },
+    {
+      "duration_ms": 2000,
+      "file": "animations/Talk_Gesture.vrma",
+      "name": "Talk_Gesture",
+      "source": "vrma"
+    },
+    {
+      "duration_ms": 1500,
+      "file": "animations/Thumbs_Up_Praise.vrma",
+      "name": "Thumbs_Up_Praise",
+      "source": "vrma"
+    },
+    {
+      "duration_ms": 1000,
+      "file": "animations/Walk.vrma",
+      "name": "Walk",
+      "source": "vrma"
+    },
+    {
+      "duration_ms": 750,
+      "file": "animations/Walk_Fast.vrma",
+      "name": "Walk_Fast",
+      "source": "vrma"
+    },
+    {
+      "duration_ms": 1583,
+      "file": "animations/Wave_Greeting.vrma",
+      "name": "Wave_Greeting",
+      "source": "vrma"
+    },
+    {
+      "duration_ms": 450,
+      "name": "hop",
+      "source": "procedural"
+    },
+    {
+      "duration_ms": 2000,
+      "loop": true,
+      "name": "idle-bob",
+      "source": "procedural"
+    },
+    {
+      "duration_ms": 400,
+      "name": "lunge",
+      "source": "procedural"
+    },
+    {
+      "duration_ms": 350,
+      "name": "shake",
+      "source": "procedural"
+    },
+    {
+      "duration_ms": 600,
+      "name": "spin",
+      "source": "procedural"
+    },
+    {
+      "duration_ms": 300,
+      "name": "squash",
+      "source": "procedural"
+    }
+  ],
+  "bones": [
+    "chest",
+    "head",
+    "hips",
+    "jaw",
+    "leftEye",
+    "leftFoot",
+    "leftHand",
+    "leftIndexDistal",
+    "leftIndexIntermediate",
+    "leftIndexProximal",
+    "leftLittleDistal",
+    "leftLittleIntermediate",
+    "leftLittleProximal",
+    "leftLowerArm",
+    "leftLowerLeg",
+    "leftMiddleDistal",
+    "leftMiddleIntermediate",
+    "leftMiddleProximal",
+    "leftRingDistal",
+    "leftRingIntermediate",
+    "leftRingProximal",
+    "leftShoulder",
+    "leftThumbDistal",
+    "leftThumbMetacarpal",
+    "leftThumbProximal",
+    "leftToes",
+    "leftUpperArm",
+    "leftUpperLeg",
+    "neck",
+    "rightEye",
+    "rightFoot",
+    "rightHand",
+    "rightIndexDistal",
+    "rightIndexIntermediate",
+    "rightIndexProximal",
+    "rightLittleDistal",
+    "rightLittleIntermediate",
+    "rightLittleProximal",
+    "rightLowerArm",
+    "rightLowerLeg",
+    "rightMiddleDistal",
+    "rightMiddleIntermediate",
+    "rightMiddleProximal",
+    "rightRingDistal",
+    "rightRingIntermediate",
+    "rightRingProximal",
+    "rightShoulder",
+    "rightThumbDistal",
+    "rightThumbMetacarpal",
+    "rightThumbProximal",
+    "rightToes",
+    "rightUpperArm",
+    "rightUpperLeg",
+    "spine",
+    "upperChest"
+  ],
+  "expressions": [
+    "aa",
+    "angry",
+    "blink",
+    "blinkLeft",
+    "blinkRight",
+    "ee",
+    "happy",
+    "ih",
+    "jawOpen",
+    "lookDown",
+    "lookLeft",
+    "lookRight",
+    "lookUp",
+    "neutral",
+    "oh",
+    "ou",
+    "relaxed",
+    "sad",
+    "surprised"
+  ],
+  "has_voice_ref": false,
+  "manifest_version": 1,
+  "model_type": "vrm",
+  "mouth": [
+    {
+      "meshes": [],
+      "shape": "aa"
+    },
+    {
+      "meshes": [],
+      "shape": "ih"
+    },
+    {
+      "meshes": [],
+      "shape": "ou"
+    }
+  ],
+  "object_id": "boss",
+  "parts": [
+    {
+      "kind": "node",
+      "name": "boss_Mesh"
+    },
+    {
+      "kind": "mesh",
+      "name": "boss_MeshData"
+    }
+  ],
+  "scanner_version": "0.1.0",
+  "sounds": [],
+  "source_hashes": {
+    "animations/Carry_Laptop.vrma": "fe4c7647359ea286d739a8f51434da9a39bcb9bbdbce0922f6630da6e206f14d",
+    "animations/Cross_Arms.vrma": "fb7c67b4307cfd47cd79ef1f2eef80127b3c77ee99a590a33a6ca1b7f0c20674",
+    "animations/Facepalm_Sigh.vrma": "6a8a08b210d4b4de7782bed58c8dcb3cdc6de3553aa5968875c0c67eb36af50d",
+    "animations/Fix_Clothes.vrma": "cbbfd517daefd7eb6ae3831769a3e948a45ea7fc2338e2beb5f41db432233018",
+    "animations/Hands_On_Hips.vrma": "e0b3468522face4bcedee7dc9855e014caac43f8412fdaafde153af74db8d8d1",
+    "animations/Idle_Sit.vrma": "b06d3fd9e333ba84d3b508abfb99816ef3b27ff54170546466bd63da6e4e163f",
+    "animations/Idle_Stand.vrma": "6b09acf07239471d6a52addfd7f3da920ed56fc78b9f1bc5ede5d7afbbef6cb7",
+    "animations/Look_Watch_Impatient.vrma": "7b8a212260d9195c1a999e724432dc4fbeb702c89b5836f10fcd981628ed3aef",
+    "animations/Nod_Agree.vrma": "65c05d3f7b00aa02fd0758e735353994c289a32a6b2960be0e27acba87aa66b9",
+    "animations/Plug_HDMI.vrma": "77b7a54e40633d93a7d070f1160d2f8451a0476803606adce16955988c6300cb",
+    "animations/Point_Both_Hands.vrma": "8fc3aa55880c9902c6a21bd94df3c8af7fd61989de3ad2c1c0b983e4879408a5",
+    "animations/Point_Right.vrma": "5811f906f34ad10558122baae6f6a57f704f08f5fc27220f69b817e94a01973b",
+    "animations/Scratch_Head.vrma": "ac3a9cd60dcf0bfe8c338c5561117d7a13b9af6f48ce779fc47ff8deabdf2c5c",
+    "animations/Shake_Head_No.vrma": "3d9cb24ba434de1e56fc31cd176ff629bc330ccbe12c65c72b96c8933af43992",
+    "animations/Talk_Excited.vrma": "59ab0f63ef96df09721b314055081710b44e825464aa30a666be3699facbc25c",
+    "animations/Talk_Gesture.vrma": "a46dc0cf7a7f257494687f087cc9b1513c287b8a4500b13598e6d766521406e4",
+    "animations/Thumbs_Up_Praise.vrma": "e61b2d6c9bfaa87fe8fc920296a61fd28d64a497c17b10c172cfe92511f83b2a",
+    "animations/Walk.vrma": "26fe1b2c727dee516be51a3de4445b0f1781852abdd387e9474c5fbaf21995f7",
+    "animations/Walk_Fast.vrma": "6e5881bdb01d6b50a86ad379bdc84f4bd61c827d19526b1dd3a2e64236244bcd",
+    "animations/Wave_Greeting.vrma": "7b960649e54b88ccd7ef8f1aab5d3dbc6db77ddafe455222c94cb6a6997ed945",
+    "model.vrm": "4b97bb8fbd4217736c41d2c7e29d38e5a765863848ebf147ea13e78d2951c0dd"
+  },
+  "warnings": []
+}

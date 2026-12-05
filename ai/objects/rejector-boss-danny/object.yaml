@@ -1,0 +1,20 @@
+name: Boss Danny
+id: rejector-boss-danny
+model: model.glb
+tags: [character, rejector, phone-only]
+idle_action: Idle_Stand
+procedural: false
+persona: persona.md
+ai:
+  enabled: false
+voice:
+  provider: elevenlabs
+  api_key: "$ELEVENLABS_API_KEY"
+  voice_id: CwhRBWXzGAHq8TQ4Fs17
+  model: eleven_flash_v2_5
+  speed: 1.02
+  fallback:
+    preset: man
+    pitch: 0.92
+    rate: 1.02
+    lang: en-GB

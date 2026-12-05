@@ -1,0 +1,20 @@
+name: Uncle Muthu
+id: rejector-uncle-muthu
+model: model.glb
+tags: [character, rejector, phone-only]
+idle_action: Idle_Stand
+procedural: false
+persona: persona.md
+ai:
+  enabled: false
+voice:
+  provider: elevenlabs
+  api_key: "$ELEVENLABS_API_KEY"
+  voice_id: nPczCjzI2devNBz1zQrb
+  model: eleven_flash_v2_5
+  speed: 0.96
+  fallback:
+    preset: old
+    pitch: 0.8
+    rate: 0.96
+    lang: en-GB

@@ -1,1 +1,9 @@
 mock.txt
+PLAN.md
+ai/PLAN.md
+.env
+.env.*
+ai/.env
+ai/**/.env
+ai/.raw_models/
+

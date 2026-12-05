@@ -1,0 +1,34 @@
+name: Agency Rep Sarah
+id: agency
+model: model.glb
+tags: [character, agency, phone-only]
+idle_action: Idle_Stand
+procedural: false
+persona: persona.md
+brain:
+  - provider: openai
+    model: gpt-4o-mini
+    api_key: "$OPENAI_API_KEY"
+    think: false
+    timeout_ms: 10000
+  - provider: ollama
+    model: qwen3:8b
+    base_url: http://127.0.0.1:11434/v1
+    think: false
+    timeout_ms: 20000
+ai:
+  enabled: true
+  max_tokens: 180
+  history: 8
+  temperature: 0.78
+voice:
+  provider: elevenlabs
+  api_key: "$ELEVENLABS_API_KEY"
+  voice_id: hpp4J3VqNfWAUOO0d1Us
+  model: eleven_flash_v2_5
+  speed: 1.04
+  fallback:
+    preset: woman
+    pitch: 1.08
+    rate: 1.04
+    lang: en-GB

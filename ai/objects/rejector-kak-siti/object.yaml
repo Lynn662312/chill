@@ -1,0 +1,20 @@
+name: Kak Siti
+id: rejector-kak-siti
+model: model.glb
+tags: [character, rejector, phone-only]
+idle_action: Idle_Stand
+procedural: false
+persona: persona.md
+ai:
+  enabled: false
+voice:
+  provider: elevenlabs
+  api_key: "$ELEVENLABS_API_KEY"
+  voice_id: SAz9YHcvj6GT2YYXdXww
+  model: eleven_flash_v2_5
+  speed: 1.06
+  fallback:
+    preset: woman
+    pitch: 1.08
+    rate: 1.05
+    lang: en-GB

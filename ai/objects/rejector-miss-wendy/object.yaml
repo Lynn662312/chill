@@ -1,0 +1,20 @@
+name: Miss Wendy
+id: rejector-miss-wendy
+model: model.glb
+tags: [character, rejector, phone-only]
+idle_action: Idle_Stand
+procedural: false
+persona: persona.md
+ai:
+  enabled: false
+voice:
+  provider: elevenlabs
+  api_key: "$ELEVENLABS_API_KEY"
+  voice_id: XrExE9yKIg1WjnnlVkGX
+  model: eleven_flash_v2_5
+  speed: 0.88
+  fallback:
+    preset: girl
+    pitch: 1.05
+    rate: 0.88
+    lang: en-GB
