@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>CareerSim — Asset inspector</title>
+    <style>
+      body { margin: 0; font: 13px/1.4 system-ui, sans-serif; background: #eceee8; color: #23302b; }
+      header { padding: 12px 16px; background: #fff; border-bottom: 1px solid #d6d9d0; }
+      #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(560px, 1fr)); gap: 12px; padding: 12px; }
+      .card { background: #fff; border: 1px solid #d6d9d0; border-radius: 8px; overflow: hidden; }
+      .card h2 { font-size: 13px; margin: 0; padding: 8px 10px; border-bottom: 1px solid #eee; }
+      .views { display: grid; grid-template-columns: repeat(4, 1fr); }
+      .views canvas { width: 100%; aspect-ratio: 1; display: block; background: #f6f6f1; }
+      .views span { font-size: 11px; text-align: center; display: block; color: #6a756f; }
+      pre { margin: 0; padding: 8px 10px; font-size: 11px; white-space: pre-wrap; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <strong>Asset inspector</strong> — every optimized model, from front (+Z), right (+X), top (+Y) and 3/4 views.
+      Axes: <span style="color:#d33">X</span> <span style="color:#2a2">Y</span> <span style="color:#33d">Z</span>.
+      Use this to decide what each model is and how to orient it in <code>src/config/assets.js</code>.
+    </header>
+    <div id="grid"></div>
+    <script type="module" src="/tools/asset-viewer.js"></script>
+  </body>
+</html>

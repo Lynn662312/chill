@@ -1,0 +1,122 @@
+{
+  "hi3d-2026-12-05-4": {
+    "source": "3d_assets/Hi3D-2026-12-05 (4).glb",
+    "file": "models/optimized/hi3d-2026-12-05-4.glb",
+    "sourceBytes": 15275380,
+    "sourceMtime": 1796469341154.9663,
+    "sourceTris": 655358,
+    "settings": {
+      "tris": 8000,
+      "texture": 512
+    },
+    "tris": 8000,
+    "bytes": 183676,
+    "bounds": {
+      "min": [
+        -0.2944,
+        -0.4715,
+        -0.3075
+      ],
+      "max": [
+        0.2933,
+        0.4573,
+        0.2616
+      ],
+      "size": [
+        0.5877,
+        0.9288,
+        0.5692
+      ]
+    }
+  },
+  "hi3d-2026-12-05": {
+    "source": "3d_assets/Hi3D-2026-12-05.glb",
+    "file": "models/optimized/hi3d-2026-12-05.glb",
+    "sourceBytes": 51030400,
+    "sourceMtime": 1796468075392.237,
+    "sourceTris": 1986204,
+    "settings": {
+      "tris": 30000,
+      "texture": 1024
+    },
+    "tris": 37584,
+    "bytes": 1384964,
+    "bounds": {
+      "min": [
+        -0.4835,
+        -0.2383,
+        -0.3061
+      ],
+      "max": [
+        0.4999,
+        0.207,
+        0.3056
+      ],
+      "size": [
+        0.9834,
+        0.4452,
+        0.6117
+      ]
+    }
+  },
+  "hi3d-2026-12-05-1": {
+    "source": "3d_assets/Hi3D-2026-12-05 (1).glb",
+    "file": "models/optimized/hi3d-2026-12-05-1.glb",
+    "sourceBytes": 154802528,
+    "sourceMtime": 1796468084213.642,
+    "sourceTris": 1981604,
+    "settings": {
+      "tris": 60000,
+      "texture": 1024
+    },
+    "tris": 58990,
+    "bytes": 2124148,
+    "bounds": {
+      "min": [
+        -0.176,
+        -0.0788,
+        -0.5
+      ],
+      "max": [
+        0.1833,
+        0.0789,
+        0.4998
+      ],
+      "size": [
+        0.3593,
+        0.1577,
+        0.9998
+      ]
+    }
+  },
+  "hi3d-2026-12-05-3": {
+    "source": "3d_assets/Hi3D-2026-12-05 (3).glb",
+    "file": "models/optimized/hi3d-2026-12-05-3.glb",
+    "sourceBytes": 52727588,
+    "sourceMtime": 1796468634887.1594,
+    "sourceTris": 1981522,
+    "settings": {
+      "tris": 30000,
+      "texture": 1024
+    },
+    "tris": 28762,
+    "bytes": 1093272,
+    "bounds": {
+      "min": [
+        -0.498,
+        -0.1237,
+        -0.1726
+      ],
+      "max": [
+        0.4998,
+        0.1269,
+        0.1625
+      ],
+      "size": [
+        0.9979,
+        0.2506,
+        0.3351
+      ]
+    }
+  }
+}

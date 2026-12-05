@@ -1,0 +1,30 @@
+﻿import {test,expect} from '@playwright/test';
+test('3D office, complete PM day, retries, saved reflection, replay and mobile',async({page})=>{
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.goto('/');await expect(page.locator('#world canvas')).toBeVisible();await expect(page.locator('.world-label')).toHaveCount(5);
+ await page.screenshot({path:'artifacts/office-desktop.png',fullPage:true});
+ await page.locator('#continue').click();await page.locator('#accept-brief').click();
+ await page.locator('[data-evidence="customer"]').click();await page.locator('#close-dialog').click();
+ await page.locator('#continue').click();await page.locator('[data-evidence="funnel"]').click();await page.locator('#close-dialog').click();
+ await page.locator('#continue').click();await page.locator('[data-evidence="capacity"]').click();
+ await page.locator('[data-priority="loyalty"]').click();await expect(page.locator('#dialog-feedback')).toContainText('payment confidence');
+ await page.locator('[data-priority="status"]').click();await page.locator('dialog [data-station="launch"]').click();
+ await page.locator('[name="metric"][value="traffic"]').check();await page.locator('[name="guardrail"][value="duplicate"]').check();await page.getByRole('button',{name:'Save success criteria'}).click();await expect(page.locator('#dialog-feedback')).toContainText('Measure the problem');
+ await page.locator('[name="metric"][value="tickets"]').check();await page.getByRole('button',{name:'Save success criteria'}).click();
+ await page.getByRole('button',{name:'Share the simulated handoff'}).click();await expect(page.locator('#dialog-feedback')).toContainText('all four');
+ for(const value of ['problem','scope','measure','rollout'])await page.locator(`[name="handoff"][value="${value}"]`).check();
+ await page.getByRole('button',{name:'Share the simulated handoff'}).click();await expect(page.locator('.report-score')).toContainText('100');
+ await page.getByRole('button',{name:'Curious',exact:true}).click();await expect(page.getByRole('button',{name:'Curious',exact:true})).toHaveAttribute('aria-pressed','true');
+ const downloadPromise=page.waitForEvent('download');await page.locator('#download-report').click();expect((await downloadPromise).suggestedFilename()).toBe('CareerSim-PM-101-report.json');
+ await page.screenshot({path:'artifacts/debrief-desktop.png',fullPage:true});
+ await page.reload();await expect(page.locator('#progress-text')).toHaveText('100%');await expect(page.locator('#xp')).toHaveText('230 XP');
+ await page.locator('#view-2d').click();await expect(page.locator('#flat-stations')).toBeVisible();
+ await page.setViewportSize({width:390,height:844});await page.screenshot({path:'artifacts/office-mobile.png',fullPage:true});
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await page.locator('#restart').click();await page.locator('#confirm-restart').click();await expect(page.locator('#progress-text')).toHaveText('0%');
+ expect(errors).toEqual([]);
+});
+test('WebGL failure preserves playable task view',async({page})=>{
+ await page.addInitScript(()=>{const get=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(kind,...args){if(kind.startsWith('webgl'))return null;return get.call(this,kind,...args);};});
+ await page.goto('/');await expect(page.locator('#flat-stations')).toBeVisible();await page.locator('#continue').click();await page.locator('#accept-brief').click();await expect(page.locator('[data-evidence="customer"]')).toBeVisible();
+});

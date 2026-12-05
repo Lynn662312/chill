@@ -1,0 +1,27 @@
+{
+  "name": "careersim-background",
+  "version": "0.1.0",
+  "private": true,
+  "description": "CareerSim shared interactive 3D workplace environment (standalone + embeddable).",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1",
+    "optimize-assets": "node tools/optimize-assets.mjs",
+    "test": "node --test tests/*.test.js",
+    "test:browser": "node tools/smoke-test.mjs"
+  },
+  "dependencies": {
+    "three": "0.180.0"
+  },
+  "devDependencies": {
+    "@gltf-transform/core": "^4.2.1",
+    "@gltf-transform/extensions": "^4.2.1",
+    "@gltf-transform/functions": "^4.2.1",
+    "meshoptimizer": "^0.25.0",
+    "playwright": "1.56.1",
+    "sharp": "^0.35.6",
+    "vite": "6.4.6"
+  }
+}

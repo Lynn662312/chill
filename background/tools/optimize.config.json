@@ -1,0 +1,9 @@
+{
+  "//": "Per-source budgets for tools/optimize-assets.mjs. Keys are file names in ../3d_assets. Repeated props get small budgets.",
+  "defaults": { "tris": 30000, "texture": 1024 },
+  "overrides": {
+    "Hi3D-2026-12-05 (4).glb": { "tris": 8000, "texture": 512 },
+    "Hi3D-2026-12-05 (1).glb": { "tris": 60000, "texture": 1024 },
+    "Hi3D-2026-12-05.glb": { "tris": 30000, "texture": 1024 }
+  }
+}

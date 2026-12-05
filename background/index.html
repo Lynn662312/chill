@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#2f4a47" />
+    <title>CareerSim — Shared office environment</title>
+    <link rel="stylesheet" href="./src/demo/demo.css" />
+  </head>
+  <body>
+    <main class="demo">
+      <section id="office" class="stage" aria-label="3D office"></section>
+      <aside class="panel" aria-label="Integration panel">
+        <header>
+          <h1>Office environment</h1>
+          <p>Standalone test harness. Career modules subscribe to the events below — the environment itself has no career logic.</p>
+        </header>
+        <details open>
+          <summary>Event log</summary>
+          <ol id="log" class="log" aria-live="polite"></ol>
+        </details>
+        <details open>
+          <summary>Interaction points <span id="count"></span></summary>
+          <ul id="hotspots" class="hotspots"></ul>
+        </details>
+        <details>
+          <summary>Assets (GLB vs placeholder)</summary>
+          <ul id="assets" class="assets"></ul>
+        </details>
+        <details>
+          <summary>Performance</summary>
+          <pre id="stats"></pre>
+          <label><input type="checkbox" id="debug" /> Show colliders &amp; radii (<kbd>`</kbd>)</label>
+        </details>
+      </aside>
+    </main>
+    <script type="module" src="./src/demo/main.js"></script>
+  </body>
+</html>

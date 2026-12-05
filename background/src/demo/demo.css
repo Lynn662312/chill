@@ -1,0 +1,25 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #e9ece8; color: #1f2b2a; font: 14px/1.45 "Segoe UI", system-ui, sans-serif; }
+.demo { display: grid; grid-template-columns: 1fr 330px; height: 100vh; }
+.stage { min-height: 0; }
+.panel { overflow: auto; border-left: 1px solid #d3d8d2; background: #f7f8f5; padding: 14px 16px 24px; }
+.panel h1 { font-size: 17px; margin: 0 0 4px; }
+.panel header p { margin: 0 0 10px; color: #56635f; font-size: 12.5px; }
+details { border-top: 1px solid #e1e4df; padding: 8px 0; }
+summary { cursor: pointer; font-weight: 600; }
+.log { margin: 8px 0 0; padding: 0; list-style: none; max-height: 220px; overflow: auto; font: 12px/1.4 ui-monospace, Consolas, monospace; }
+.log li { padding: 3px 6px; border-radius: 4px; }
+.log li.interact { background: #fff3cf; }
+.log li b { color: #2f6f62; }
+.hotspots, .assets { margin: 8px 0 0; padding: 0; list-style: none; }
+.hotspots li { display: flex; align-items: center; gap: 8px; padding: 3px 0; font-size: 12.5px; }
+.hotspots code { flex: 1; font-size: 11.5px; color: #30413d; overflow: hidden; text-overflow: ellipsis; }
+.hotspots .t { font-size: 10.5px; padding: 1px 6px; border-radius: 9px; background: #e2ece8; color: #2f5d53; }
+.hotspots li.near code { font-weight: 700; color: #000; }
+.hotspots button { font: inherit; font-size: 11.5px; border: 1px solid #c9d0ca; background: #fff; border-radius: 6px; padding: 2px 8px; cursor: pointer; }
+.hotspots button:focus-visible { outline: 2px solid #2fb38f; }
+.assets li { font-size: 12px; padding: 2px 0; }
+.assets .glb { color: #23704f; font-weight: 600; }
+.assets .ph { color: #8a6b23; }
+pre { font-size: 11.5px; margin: 6px 0; white-space: pre-wrap; }
+@media (max-width: 860px) { .demo { grid-template-columns: 1fr; grid-template-rows: 65vh auto; height: auto; } .stage { height: 65vh; } }
