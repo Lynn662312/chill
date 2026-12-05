@@ -19,12 +19,20 @@ const memorySchema = object({
   crmEntries: array(object({ id: string, clientName: string, source: string, requirements: string, budgetOrTimeline: string, potential: string, folder: string }), 100),
   salesSummaryReport: string, salesReportSubmitted: boolean,
   techSpec: object({ clientProblem: string, proposedSolution: string, coreFeatures: string, technicalRequirements: string, slides: array(slide, 50) }),
-  dialogueLog: array(object({ id: string, speaker: string, speakerLabel: string, channel: { enum: ['desk', 'phone', 'meeting'] }, text: string, timestamp: number })),
+  dialogueLog: array(object({ id: string, speaker: string, speakerLabel: string, channel: { enum: ['desk', 'phone', 'meeting'] }, text: string, timestamp: number, conversationWith: string },
+    ['id','speaker','speakerLabel','channel','text','timestamp'])),
   meetingStarted: boolean, meetingTranscript: array(string), meetingExchangeCount: number, activeSlideIndex: number,
   visitedBy: object({ boss: boolean, manager: boolean, customer_handicraft: boolean, customer_cafe: boolean, mock_sales: boolean }),
   handbookOpened: boolean, pcUnlocked: object({ desk: boolean, colleague: boolean }),
 });
 const ajv = new Ajv({ strict: false });
+// Older clients omit the learning journal. Validate it when supplied, then use the initial defaults.
+Object.assign(memorySchema.properties, {
+  actionLog: array(object({ id: string, at: number, actionId: string, detail: string }, ['id','at','actionId'])),
+  eventLog: array(object({ eventId: string, at: number, text: string, skillTags: array(string) })),
+  eventFlags: { type: 'object', additionalProperties: { type: ['string', 'number', 'boolean'] } },
+  learnCardIds: array(string), dismissedLearnCardIds: array(string),
+});
 const validateMemory = ajv.compile(memorySchema);
 export function readMemory(input: unknown): SimulationMemory | null {
   if (!validateMemory(input)) return null;

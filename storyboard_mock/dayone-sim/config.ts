@@ -19,6 +19,7 @@ export function providerHealth(env: NodeJS.ProcessEnv = process.env) {
     keyAvailability,
     hasModel: provider === 'openai' || (provider === 'gemini' && Boolean(env.GEMINI_MODEL?.trim())),
     validProvider,
+    speech: { provider: env.ELEVENLABS_API_KEY?.trim() ? 'elevenlabs' : 'browser', hasApiKey: Boolean(env.ELEVENLABS_API_KEY?.trim()) },
     // No proxy is enabled just because somebody set a URL.
     characterService: { configured: Boolean(env.AI_BACKEND_URL?.trim()), connected: false, contractVerified: false },
   };

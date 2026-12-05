@@ -1,6 +1,6 @@
 // Server-only. No imports from this module are allowed under src/.
 import { GoogleGenAI } from '@google/genai';
-import Ajv from 'ajv';
+import Ajv, { type ValidateFunction } from 'ajv';
 import { generateStructuredJson as generateOpenAI } from './openai.ts';
 
 export interface StructuredRequest {
@@ -16,14 +16,36 @@ export interface AIProvider {
 }
 
 const ajv = new Ajv({ strict: false, allErrors: false });
+const validators = new WeakMap<object, ValidateFunction>();
 export function parseStructuredJson(text: string, schema: Record<string, unknown>): Record<string, unknown> {
   const clean = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
   const parsed: unknown = JSON.parse(clean);
-  if (!ajv.validate(schema, parsed)) throw new Error('AI response did not match the JSON contract.');
+  let validate = validators.get(schema);
+  if (!validate) {
+    validate = ajv.compile(schema);
+    validators.set(schema, validate);
+    ajv.removeSchema(schema); // Grading choices vary by shift. Keep only a weak reference to its schema.
+  }
+  if (!validate(parsed)) throw new Error('AI response did not match the JSON contract.');
   return parsed as Record<string, unknown>;
 }
 
 type GeminiClient = Pick<GoogleGenAI, 'models'>;
+// Only fixed diagnostic labels cross the API. Provider messages can contain request details.
+export function providerFailureReason(error: unknown) {
+  let cause = error;
+  for (let i = 0; i < 5 && cause && typeof cause === 'object'; i++) {
+    const e = cause as { code?: string; status?: number; name?: string; message?: string; cause?: unknown };
+    if (['EACCES', 'EPERM'].includes(e.code ?? '')) return 'network_access_denied';
+    if (['ENETUNREACH', 'ECONNRESET', 'ENOTFOUND', 'ECONNREFUSED'].includes(e.code ?? '')) return 'network_unavailable';
+    if (e.status === 429) return 'rate_limited';
+    if (e.status === 401 || e.status === 403) return 'access_denied';
+    if (e.status === 404) return 'model_unavailable';
+    if (e.name === 'TimeoutError' || e.name === 'AbortError' || e.message === 'AI timeout') return 'timeout';
+    cause = e.cause;
+  }
+  return 'provider_unavailable';
+}
 export function createAIProvider(
   env: NodeJS.ProcessEnv = process.env,
   dependencies: { gemini?: (key: string) => GeminiClient; fetch?: typeof fetch } = {},

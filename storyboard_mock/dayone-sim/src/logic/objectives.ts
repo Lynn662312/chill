@@ -69,11 +69,11 @@ function meetingObjective(memory: SimulationMemory, hdmiStage: HdmiStage, laptop
       detail: 'The loose end lies on the meeting table. The other end stays in the screen hub.', target: 'hdmi_connector' };
   }
   if (!laptopPlaced) {
-    return { id: 'place_laptop', title: 'Set your laptop on the table',
+    return { id: 'place_laptop', title: 'Set your laptop on the meeting table',
       detail: 'Click the meeting table next to the hub.', target: 'meeting_table' };
   }
-  return { id: 'plug_hdmi', title: 'Plug the cable into your laptop',
-    detail: 'Click your laptop on the table to plug the cable in.', target: 'meeting_laptop' };
+  return { id: 'plug_hdmi', title: 'Plug the HDMI cable into your laptop',
+    detail: 'Click your laptop on the meeting table to plug the HDMI cable in.', target: 'meeting_laptop' };
 }
 
 function salesObjective(memory: SimulationMemory, visitorAtDesk: SceneCharacterId | null): Objective | null {

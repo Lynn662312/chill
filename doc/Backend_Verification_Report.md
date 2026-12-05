@@ -2,7 +2,56 @@
 
 Verified on 6 December 2026. The existing frontend and procedural human characters were retained. Concurrent frontend work was preserved and coordinated in [Backend_Integration_Handoff.md](Backend_Integration_Handoff.md).
 
-## Delivered
+## Provider, grading and speech integration
+
+The official Gemini SDK returned `fetch failed` with an underlying socket error of `EACCES` when outbound HTTPS was blocked. The same configured key and `gemini-3.5-flash-lite` model worked with outbound access. During verification the shared project configuration changed to OpenAI. The Gemini-specific smoke now selects Gemini inside its own server process. The game still reads its provider from its own environment at startup.
+
+The live smoke checked health, an in-office Analyst visitor, a meeting question and an evaluation. All three generated responses returned `fallback=false`. The live score and four component scores matched the deterministic evaluation. The OpenAI suite exercised the Responses API request and structured response through a mocked HTTP transport.
+
+The game on port 3000 also answered one live OpenAI question from a synthetic Analyst shift. The nearest bakery visitor received the question and returned a caption in 1,532 ms with HTTP 200 and `fallback=false`. This check requested no audio.
+
+Grading receives the current role’s task checklist, work products, event and action history, displayed slides and complete student-facing conversations. NPC-to-NPC dialogue and post-shift reflections are excluded. Both providers select evidence-backed, two-sentence feedback for each of the three sections. The engine supplies every number and the career role. An empty shift returns 0/100 before a provider call.
+
+The following two modules came from `origin/feat/ai-characters` at `cf28a1aa7cba2fb3ff515d4824ebc03cfb15abb5`.
+
+| Branch source | Local file |
+| --- | --- |
+| `ai/brain/ttsBridge.ts` | `storyboard_mock/dayone-sim/speech/ttsBridge.ts` with a local environment type and voice error type |
+| `ai/inob/skeleton-tools/packages/inob-tools/src/tts/clip-cache.ts` | `storyboard_mock/dayone-sim/speech/clip-cache.ts` |
+
+For each of the following directories, the voice ID, model and speed came from `ai/objects/<directory>/object.yaml`. The local mapping lives in `speech/dialogueAudio.ts`.
+
+- `agency`, `boss`, `manager`, `sales`, `customer-bakery`, `customer-cafe`, `customer-furniture`
+- `rejector-ah-seng`, `rejector-auntie-bee`, `rejector-bro-kevin`, `rejector-kak-siti`, `rejector-boss-danny`, `rejector-uncle-muthu`, `rejector-miss-wendy`, `rejector-abang-farid`
+
+The branch router uses authenticated session and utterance identifiers, a different Analyst roster, other rejector indices, and replies with `spokenText`, `actions` and `faces`. Its sound traversal distributes speech to nearby NPC memories, including during calls. Its speech route accepts a session-approved sentence. The integrated game uses a single confirmed listener and private phone channels. Its four existing JSON routes retain their contracts. An optional `audioId` identifies one approved line for same-origin playback through `GET /api/speech/:audioId`. It expires, belongs to the browser that received it, and is revoked on evaluation. `serverRoute.ts`, `soundTraversal.ts` and `promptCache.ts` were reviewed. The external character service remains disconnected.
+
+Voice verification used a synthetic key and a mocked ElevenLabs transport for NPC, phone and meeting lines. Tests checked the voice settings, MP3 response, caching, failed synthesis, caption delivery, native speech fallback, repeat and cancellation. A live ElevenLabs account was outside this verification. Use a newly rotated key in the ignored project `.env` before enabling cloud speech.
+
+### Current verification results
+
+| Check | Result |
+| --- | --- |
+| `npm.cmd test` | 54 tests passed, including both adapters, the 50-number funnel, spatial routing, evidence-based grading, voice playback, the studio carpet threshold and role resets |
+| Shared background `npm.cmd test` | 31 tests passed, including collision-safe paths, timed meeting reminders and replay |
+| `npm.cmd run lint` and `npm.cmd run build` | TypeScript and the Vite production build passed. Vite reported a large client chunk and mixed static and dynamic Three.js imports |
+| `npm.cmd run test:gemini-live` | Health returned Gemini with a configured key and model. Live NPC, meeting and evaluation requests took 1,047 ms, 1,580 ms and 1,501 ms respectively. Each returned `fallback=false` |
+| `npm.cmd run test:browser-state` | Both roles passed. Coverage included typed calls, captions with a simulated cloud voice outage, work products, reports, replay and role switches |
+| `npm.cmd run test:playthrough` | Both 3D shifts passed on the production build, including room entry, cable setup, panel questions, reports, role switches and speech in the lounge. Richard's visit, return and meeting reminder also passed the frame-by-frame movement check |
+| Production browser bundle | No configured provider key value, provider API hostname or key variable name appeared in the client JavaScript |
+
+With the laptop in hand, the Analyst can stand on the front of the marked meeting carpet while the table prevents another step north. The previous room trigger missed that position by 8 mm. It now begins at the carpet edge, and both role playthroughs reached the live presentation controls. A separate visit check observed Richard approach a player away from their desk, return to his office and later deliver the late meeting reminder. It sampled the characters' movement every rendered frame.
+
+### Files changed for this integration
+
+Paths below are relative to `storyboard_mock/dayone-sim` unless otherwise indicated.
+
+- Server and configuration — `.env.example`, `api.ts`, `config.ts`, `grading.ts`, `openai.ts`, `prompts.ts`, `providers.ts`, `validation.ts`, `speech/clip-cache.ts`, `speech/dialogueAudio.ts`, `speech/ttsBridge.ts`
+- Game integration — `src/App.tsx`, `src/audio/voiceEngine.ts`, `src/logic/colleagueVisit.ts`, `src/logic/conversationRouting.ts`, `src/scene/OfficeViewport.tsx`, `src/scene/workplace.ts`, `src/types/simulation.ts`
+- Tests — `src/logic/interaction.test.ts`, `tests/browser-playthrough.mjs`, `tests/gemini-live.mjs`, `tests/openai-routes.test.mjs`, `tests/simulation-api.test.mjs`, `tests/speech.test.mjs` and repository-root `background/tools/browser.mjs` and `background/tools/dayone-playthrough.mjs`
+- Setup and handoff — `README.md` and repository-root `doc/Backend_Integration_Handoff.md` and `doc/Backend_Verification_Report.md`
+
+## Earlier simulation delivery
 
 - One server-only provider interface: official `@google/genai` SDK for Gemini and the existing OpenAI Responses adapter. Both validate structured JSON before use.
 - Stable `/api/health`, `/api/npc/respond`, `/api/meeting/question`, `/api/evaluate` routes. Provider errors produce playable scripted responses and deterministic scores; zero activity bypasses AI entirely.
@@ -24,9 +73,9 @@ npm.cmd run dev
 
 For Gemini, set `AI_PROVIDER=gemini`, `GEMINI_API_KEY` and `GEMINI_MODEL`. For OpenAI, set `AI_PROVIDER=openai`, `OPENAI_API_KEY` and `OPENAI_MODEL` (blank model retains the existing `gpt-5.4-mini` default). Restart the server after changes. Process environment variables take precedence over `.env`. Keys never belong in `VITE_*` variables.
 
-`AI_BACKEND_URL` and `ELEVENLABS_API_KEY` remain reserved. `ai/` contains local environment files but no actual server implementation. No separate service contract was available to verify, so no `/api/ai/*` proxy or new brain/voice contract was invented. Existing local endpoints remain functional.
+The external character router at `origin/feat/ai-characters@cf28a1a` has different session, role and hearing contracts. The integrated server uses the reviewed ElevenLabs bridge, clip cache and voice settings locally. `AI_BACKEND_URL` stays reserved. A newly rotated `ELEVENLABS_API_KEY` enables optional same-origin audio. Browser speech provides the fallback.
 
-## Verification results
+## Earlier baseline verification results
 
 | Check | Result |
 | --- | --- |
@@ -58,9 +107,9 @@ A second live check used the running game on port 3000. An empty room returned `
 - Section 5.1 shows a named character per NPC request. Player speech now uses scene geometry, can omit the suggested character and returns the confirmed listener. A named, NPC-initiated greeting remains supported without geometry.
 - Section 5.3 describes automatic secondary-model failover. The configured provider handles the request and its failure selects the deterministic game fallback. OpenAI retains its bounded transient retry.
 - The production interaction table connects the display with one HDMI click. The shared frontend now models picking up the cable, placing the laptop, and plugging the cable into it. Both 3D playthroughs exercised that sequence.
-- The repository contains no character-service implementation to verify. Its reserved URL does not activate a proxy. The integrated app serves the four documented local routes.
+- The earlier checkout had no character server in its working tree. The branch contract comparison above records the subsequently inspected implementation.
 
-## Files changed in this verification pass
+## Files changed during earlier simulation verification
 
 - Server and prompts — `api.ts`, `config.ts`, `validation.ts`, `prompts.ts`.
 - Routing, scoring and scene inputs — `src/logic/conversationRouting.ts`, `interactionRules.ts`, `simulationRules.ts`, `fallbacks.ts`, `src/App.tsx`, `src/scene/OfficeViewport.tsx`, `src/scene/workplace.ts`.
@@ -78,8 +127,8 @@ Paths in the following list are relative to `storyboard_mock/dayone-sim` unless 
 - Tests: `src/logic/session.test.ts`, `tests/providers.test.mjs`, `tests/simulation-api.test.mjs`, `tests/openai-routes.test.mjs`, `tests/browser-playthrough.mjs`; root `background/product-manager/reference/mission-prototype/engine.test.js`.
 - Documentation: project `README.md`, root `README.md`, root `doc/Backend_Integration_Handoff.md`, this report.
 
-The current verification pass built on the shared scene and objective work. The existing procedural character assets were retained. Standalone Playwright output was directed to a temporary folder.
+The earlier verification used the shared scene and objectives. Standalone Playwright output went to a temporary folder.
 
 ## Remaining 3D/model gaps
 
-The scene uses the existing procedural humans. The asset audit lists rigged animation playback, richer sitting and speaking clips, and recorded office ambience as future work. The supplied floor plans depict open doorways. Closed-door blocking passed against a room fixture and the real API. A player-operated 3D door would require scene work. Low-end rendering and the large client bundle remain performance work.
+The scene uses the existing procedural humans. The role-model loader expects approved `sales.glb` and `product_analyst.glb` files under `public/models/characters/`. Those role assets were absent in this checkout. The asset audit also lists richer sitting and speaking clips and recorded office ambience. The supplied floor plans depict open doorways. Closed-door blocking passed against a room fixture and the real API. A player-operated 3D door would require scene work. The main client bundle was 1.17 MB minified in the verified build.

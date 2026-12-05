@@ -107,6 +107,7 @@ export interface DialogueEntry {
 }
 
 export interface NpcResponsePayload {
+  audioId?: string;
   spokenResponse: string;
   action: NpcAction;
   emotion: NpcEmotion;
@@ -208,6 +209,7 @@ export interface EvaluationReport {
 }
 
 export interface ActiveSpeakerState {
+  audioId?: string;
   id: CharacterId;
   name: string;
   roleLabel: string;

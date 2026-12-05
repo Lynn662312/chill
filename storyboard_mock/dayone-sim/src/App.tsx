@@ -159,6 +159,7 @@ export default function App() {
   } | null>(null);
   const activePhoneRef = useRef(activePhoneTarget);
   const setActivePhoneTarget = useCallback((target: typeof activePhoneTarget) => {
+    if (target) voiceEngine.stopSpeaking();
     callScope.reset();
     activePhoneRef.current = target;
     setActivePhoneTargetState(target);
@@ -178,6 +179,7 @@ export default function App() {
   const [evaluationReport, setEvaluationReport] = useState<EvaluationReport | null>(null);
 
   const firedEventsRef = useRef<Set<string>>(new Set());
+  const staffVisits = useRef(new Map<SceneCharacterId, { trigger: string; returnTo?: 'office' | 'meeting'; spokenAt?: number }>());
   const toastTimerRef = useRef<number | null>(null);
 
   // Dynamic visitor patience tracking (if a walk-in waits too long, they get angry!)
@@ -393,6 +395,7 @@ export default function App() {
       )
         ? (characterId as SceneCharacterId)
         : null;
+      voiceEngine.stopSpeaking();
 
       const speakerName =
         labelOverride ||
@@ -499,19 +502,23 @@ export default function App() {
         channel,
         emotion: payload.emotion,
         lastSpokenText: payload.spokenResponse,
+        audioId: payload.audioId,
         isSpeaking: true,
       });
 
+      const updateSpeaking = (speaking: boolean) => {
+        if (!sessionScope.isCurrent(sessionToken) || (channel === 'phone' && !callScope.isCurrent(callToken))) return;
+        if (sceneChar) patchDirective(sceneChar, { isSpeaking: speaking });
+        setActiveSpeaker(prev => prev?.id === characterId ? { ...prev, isSpeaking: speaking } : prev);
+      };
       voiceEngine.speakAsCharacter(characterId, payload.spokenResponse, {
+        audioId: payload.audioId,
         isPhone: channel === 'phone',
+        onStart: () => updateSpeaking(true),
+        onInterrupt: () => updateSpeaking(false),
         onEnd: () => {
           if (!sessionScope.isCurrent(sessionToken) || (channel === 'phone' && !callScope.isCurrent(callToken))) return;
-          if (sceneChar) {
-            patchDirective(sceneChar, { isSpeaking: false });
-          }
-          setActiveSpeaker((prev) =>
-            prev && prev.id === characterId ? { ...prev, isSpeaking: false } : prev
-          );
+          updateSpeaking(false);
           if (channel === 'phone' && payload.action === 'hang_up') {
             voiceEngine.playPhoneConnectClick(true);
             setActivePhoneTarget(null);
@@ -595,14 +602,14 @@ export default function App() {
         if (!listener) { showToast(WALK_CLOSER); return; }
         recordStudentTurn(listener);
         playNpcReply(listener, channel, reply, labelOverride);
-        if (reply.fallback) showToast('Using a scripted reply while AI is unavailable.');
+        if (reply.fallback) showToast('AI is unavailable, so this reply is scripted.');
       } catch (err) {
         if (!isCurrent()) return;
         const listener = channel === 'desk' && space ? selectConversationTarget(space)?.id : characterId;
         if (!listener) { showToast(WALK_CLOSER); return; }
         recordStudentTurn(listener);
         playNpcReply(listener, channel, fallbackNpc(listener, userMessage, memoryRef.current, triggerEvent, visitorWaitSeconds), labelOverride);
-        showToast('Using a scripted reply while the server is unavailable.');
+        showToast('The server is unavailable, so this reply is scripted.');
       } finally {
         if (isCurrent()) setIsNpcThinking(false);
       }
@@ -620,6 +627,7 @@ export default function App() {
     voiceEngine.stopSpeaking();
     voiceEngine.stopListening();
     firedEventsRef.current = new Set();
+    staffVisits.current.clear();
     visitorWaitRef.current = { id: null, sinceSec: 0, warned: false };
     const cleanMemory = createInitialMemory(role);
     memoryRef.current = cleanMemory;
@@ -676,7 +684,7 @@ export default function App() {
       fired.add('manager_brief');
       patchDirective('manager', { location: 'desk', action: 'walk_to_desk' });
       setMemory((prev) => ({ ...prev, visitedBy: { ...prev.visitedBy, manager: true } }));
-      queryNpc('manager', 'desk', '', 'shift_start');
+      staffVisits.current.set('manager', { trigger: 'shift_start' });
     }
 
     if (memory.role === 'sales') {
@@ -685,9 +693,7 @@ export default function App() {
         fired.add('boss_checkin');
         patchDirective('boss', { location: 'desk', action: 'walk_to_desk' });
         setMemory((prev) => ({ ...prev, visitedBy: { ...prev.visitedBy, boss: true } }));
-        if (!activePhoneTarget) {
-          queryNpc('boss', 'desk', '', 'casual_sales_checkin');
-        }
+        staffVisits.current.set('boss', { trigger: 'casual_sales_checkin', returnTo: 'office' });
       }
 
       // Dynamic visitor impatience: if a convinced walk-in waits too long without reply, speak up annoyed!
@@ -713,7 +719,7 @@ export default function App() {
         patchDirective('manager', { location: 'standby' });
         patchDirective('mock_sales', { location: 'desk', action: 'walk_to_desk' });
         setMemory((prev) => ({ ...prev, visitedBy: { ...prev.visitedBy, mock_sales: true } }));
-        queryNpc('mock_sales', 'desk', '', 'arrival');
+        staffVisits.current.set('mock_sales', { trigger: 'arrival' });
       }
 
       if (t >= 110 && !fired.has('boss_checkin') && cameraPreset !== 'meeting') {
@@ -721,17 +727,21 @@ export default function App() {
         patchDirective('mock_sales', { location: 'standby' });
         patchDirective('boss', { location: 'desk', action: 'walk_to_desk' });
         setMemory((prev) => ({ ...prev, visitedBy: { ...prev.visitedBy, boss: true } }));
-        queryNpc('boss', 'desk', '', 'pre_meeting_checkin');
+        staffVisits.current.set('boss', { trigger: 'pre_meeting_checkin', returnTo: 'office' });
       }
     }
 
     // 20-Minute Meeting Time: User goes to Meeting Room on their own (NEVER forced!).
-    // Boss Richard & Manager Elena take their seats in the Meeting Room and wait.
-    if (t >= MEETING_DEADLINE_SECONDS && !fired.has('meeting_20min_wait') && cameraPreset !== 'meeting') {
+    // Boss Richard & Manager Elena walk to the Meeting Room and wait there, also when you are
+    // already inside setting up.
+    if (t >= MEETING_DEADLINE_SECONDS && !fired.has('meeting_20min_wait')) {
       fired.add('meeting_20min_wait');
+      staffVisits.current.clear();
       patchDirective('boss', { location: 'meeting', action: 'stay', emotion: 'neutral' });
       patchDirective('manager', { location: 'meeting', action: 'stay', emotion: 'neutral' });
-      showToast("It's meeting time. Bring your laptop to the glass meeting room and plug in the HDMI cable.");
+      showToast(cameraPreset === 'meeting'
+        ? "It's meeting time. Boss Richard and Manager Elena are on their way."
+        : "It's meeting time. Bring your laptop to the glass meeting room and plug in the HDMI cable.");
     }
 
     // If user is LATE (+30s past meeting start and still NOT in the Meeting Room):
@@ -743,22 +753,42 @@ export default function App() {
     ) {
       fired.add('meeting_late_scold_1');
       patchDirective('boss', { location: 'desk', action: 'cross_arms', emotion: 'impatient' });
-      if (!activePhoneTarget) {
-        queryNpc('boss', 'desk', '', 'late_for_meeting_scold');
-      }
+      staffVisits.current.set('boss', { trigger: 'late_for_meeting_scold', returnTo: 'meeting' });
     }
 
     // Still late (+75s past meeting start): Boss Richard scolds a second time (still never forces teleport!)
     if (
       t >= MEETING_DEADLINE_SECONDS + 75 &&
       !fired.has('meeting_late_scold_2') &&
+      !staffVisits.current.has('boss') &&
       cameraPreset !== 'meeting'
     ) {
       fired.add('meeting_late_scold_2');
       patchDirective('boss', { location: 'desk', action: 'cross_arms', emotion: 'impatient' });
-      if (!activePhoneTarget) {
-        queryNpc('boss', 'desk', '', 'very_late_for_meeting_scold');
+      staffVisits.current.set('boss', { trigger: 'very_late_for_meeting_scold', returnTo: 'meeting' });
+    }
+    if (cameraPreset === 'meeting') { staffVisits.current.clear(); return; }
+    for (const [id, visit] of staffVisits.current) {
+      if (visit.spokenAt !== undefined) {
+        if (t - visit.spokenAt >= 20) {
+          staffVisits.current.delete(id);
+          if (visit.returnTo) {
+            const location = visit.returnTo;
+            setDirectives(prev => prev[id].location === 'desk'
+              ? { ...prev, [id]: { ...prev[id], location, action: location === 'office' ? 'return_to_office' : 'walk_to_meeting' } } : prev);
+          }
+        }
+        continue;
       }
+      if (isNpcThinking || activePhoneTarget) continue;
+      const space = worldRef.current?.conversationSpace();
+      if (space) {
+        const visitor = selectConversationTarget({ ...space, npcs: space.npcs.filter(npc => npc.id === id) });
+        if (!visitor || Math.hypot(space.userPos.x - visitor.position.x, space.userPos.z - visitor.position.z) > 3) continue;
+      }
+      visit.spokenAt = t;
+      void queryNpc(id, 'desk', '', visit.trigger);
+      break;
     }
   }, [
     memory.elapsedSeconds,
@@ -784,14 +814,14 @@ export default function App() {
     showToast(
       memoryRef.current.laptopState === 'meeting_table'
         ? 'Unplugged. Your laptop is in your hands.'
-        : 'Laptop in hand. Take it to the glass meeting room.'
+        : 'Your laptop is in your hands. Take it to the glass meeting room.'
     );
   }, [cameraPreset, showToast]);
 
   const handlePutLaptopOnDesk = useCallback(() => {
     voiceEngine.playPhoneConnectClick(false);
     setMemory((prev) => ({ ...prev, laptopState: 'desk' }));
-    showToast('Laptop is back on your desk.');
+    showToast('Your laptop is back on your desk.');
   }, [showToast]);
 
   const handleTakeHdmiCable = useCallback(() => {
@@ -800,10 +830,10 @@ export default function App() {
     setHdmiHeld(true);
     showToast(
       memoryRef.current.laptopState !== 'carrying'
-        ? 'Cable in hand, but it only reaches around the table. Bring your laptop here.'
+        ? 'You have the HDMI cable, but it only reaches around the meeting table. Bring your laptop here.'
         : laptopPlacedRef.current
-          ? 'Cable in hand. Click your laptop to plug it in.'
-          : 'Cable in hand. Click the table to set your laptop down.'
+          ? 'You have the HDMI cable. Click your laptop to plug it in.'
+          : 'You have the HDMI cable. Now click the meeting table to set your laptop down.'
     );
   }, [showToast]);
 
@@ -813,19 +843,19 @@ export default function App() {
     voiceEngine.playPhoneConnectClick(false);
     setLaptopPlaced(true);
     showToast(hdmiHeldRef.current
-      ? 'Laptop is on the table. Click it to plug the cable in.'
-      : 'Laptop is on the table. Now pick up the loose end of the HDMI cable.');
+      ? 'Your laptop is on the meeting table. Click it to plug the HDMI cable in.'
+      : 'Your laptop is on the meeting table. Now pick up the loose end of the HDMI cable.');
   }, [showToast]);
 
   const handlePickUpPlacedLaptop = useCallback(() => {
     if (!ensureInReach('meeting_laptop', 'Your laptop')) return;
     setLaptopPlaced(false);
-    showToast('Laptop back in your hands.');
+    showToast('Your laptop is back in your hands.');
   }, [ensureInReach, showToast]);
 
   const handleHdmiDropped = useCallback(() => {
     setHdmiHeld(false);
-    showToast('The HDMI cable only reaches around the table, so you put it back down.');
+    showToast('The HDMI cable only reaches around the meeting table, so you put it back down.');
   }, [showToast]);
 
   const handlePlugLaptopIntoHdmi = useCallback(() => {
@@ -834,11 +864,11 @@ export default function App() {
       return;
     }
     if (!laptopPlacedRef.current) {
-      showToast('Set your laptop down on the table first.');
+      showToast('Set your laptop down on the meeting table first.');
       return;
     }
     if (!hdmiHeldRef.current) {
-      showToast('Pick up the loose end of the HDMI cable first. It is next to the hub.');
+      showToast('Pick up the loose end of the HDMI cable first. It lies next to the hub.');
       return;
     }
     voiceEngine.playPhoneConnectClick(false);
@@ -860,6 +890,8 @@ export default function App() {
 
   // Enter Meeting Room (walking through left glass doorway or clicking Meeting Room door)
   const handleEnterMeeting = useCallback(() => {
+    // Walking in mid-call ends the call. Say so, rather than dropping the caller silently.
+    const call = activePhoneRef.current;
     voiceEngine.stopSpeaking();
     voiceEngine.stopListening();
     setIsListening(false);
@@ -867,11 +899,19 @@ export default function App() {
     setPhoneOpen(false);
     setHandbookOpen(false);
     setNotesPanelOpen(false);
+    if (call) {
+      voiceEngine.playPhoneConnectClick(true);
+      showToast(`Call with ${call.label} ended: you walked into the meeting room.`);
+    }
     setActivePhoneTarget(null);
     setCameraPreset('meeting');
-    patchDirective('boss', { location: 'meeting', action: 'walk_to_meeting' });
-    patchDirective('manager', { location: 'meeting', action: 'walk_to_meeting' });
-  }, [patchDirective]);
+    // Setting up early (laptop, HDMI cable) calls nobody in. The panel comes at meeting time or
+    // when you start your pitch.
+    if (memoryRef.current.elapsedSeconds >= MEETING_DEADLINE_SECONDS || memoryRef.current.meetingStarted) {
+      patchDirective('boss', { location: 'meeting', action: 'walk_to_meeting' });
+      patchDirective('manager', { location: 'meeting', action: 'walk_to_meeting' });
+    }
+  }, [patchDirective, setActivePhoneTarget, showToast]);
 
   // Walking back out through the meeting-room door. Before meeting time the panel goes back to work.
   const handleLeaveMeeting = useCallback(() => {
@@ -879,10 +919,14 @@ export default function App() {
     setIsListening(false);
     setCameraPreset('desk');
     if (memoryRef.current.elapsedSeconds < MEETING_DEADLINE_SECONDS) {
-      patchDirective('boss', { location: 'office' });
-      patchDirective('manager', { location: 'standby' });
+      // Only people waiting in the meeting room go back. A boss mid check-in stays at your desk.
+      setDirectives(prev => ({
+        ...prev,
+        boss: prev.boss.location === 'meeting' ? { ...prev.boss, location: 'office', action: 'return_to_office' } : prev.boss,
+        manager: prev.manager.location === 'meeting' ? { ...prev.manager, location: 'standby' } : prev.manager,
+      }));
     }
-  }, [patchDirective]);
+  }, []);
 
   // Meeting Room live pitch Q&A
   const submitMeetingPitch = useCallback(
@@ -936,7 +980,7 @@ export default function App() {
       } catch (err) {
         if (!sessionScope.isCurrent(sessionToken)) return;
         playNpcReply(speakerToAsk, 'meeting', fallbackMeeting(memoryRef.current, memoryRef.current.activeSlideIndex));
-        showToast('Using a scripted meeting question.');
+        showToast('AI is unavailable, so this meeting question is scripted.');
       } finally {
         if (sessionScope.isCurrent(sessionToken)) setIsNpcThinking(false);
       }
@@ -1098,17 +1142,7 @@ export default function App() {
         setActivePhoneTarget({ id: matchedLead.id, label });
         callScope.later(() => {
           voiceEngine.playPhoneConnectClick(false);
-          playNpcReply(
-            matchedLead.id,
-            'phone',
-            {
-              spokenResponse: 'Hello, who is calling?',
-              action: 'stay',
-              emotion: 'neutral',
-              leadOutcome: 'called',
-            },
-            label
-          );
+          void queryNpc(matchedLead.id, 'phone', '', 'cold_call_pickup', label);
         }, 700);
         return;
       }
@@ -1128,7 +1162,7 @@ export default function App() {
         queryNpc(matchedLead.id, 'phone', '', 'cold_call_pickup', label);
       }, 700);
     },
-    [playNpcReply, queryNpc, callScope, setActivePhoneTarget, showToast, setMemory]
+    [queryNpc, callScope, setActivePhoneTarget, showToast, setMemory]
   );
 
   // Clicking 3D interactive objects in the scene
@@ -1402,11 +1436,7 @@ export default function App() {
               type="button"
               aria-label="Repeat audio"
               title="Repeat audio"
-              onClick={() =>
-                voiceEngine.speakAsCharacter(activeSpeaker.id, activeSpeaker.lastSpokenText, {
-                  isPhone: activeSpeaker.channel === 'phone',
-                })
-              }
+              onClick={() => voiceEngine.repeatSpeech(activeSpeaker.id, activeSpeaker.lastSpokenText, activeSpeaker.audioId, activeSpeaker.channel === 'phone')}
               className="p-1 rounded hover:bg-white/10 text-stone-300 hover:text-white cursor-pointer shrink-0"
             >
               <RotateCw className="w-3.5 h-3.5" />
@@ -1682,6 +1712,9 @@ export default function App() {
           }
           pitchStarted={memory.meetingStarted}
           onStartPitch={() => {
+            // An early pitch calls the panel in now; at meeting time they are already on their way.
+            patchDirective('boss', { location: 'meeting', action: 'walk_to_meeting' });
+            patchDirective('manager', { location: 'meeting', action: 'walk_to_meeting' });
             setMemory((prev) => ({ ...prev, meetingStarted: true }));
             submitMeetingPitch('');
           }}

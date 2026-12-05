@@ -25,7 +25,7 @@ export async function generateStructuredJson(params: {
         await new Promise(resolve => setTimeout(resolve, 400));
         continue;
       }
-      throw new Error('OpenAI returned HTTP ' + response.status);
+      throw Object.assign(new Error('OpenAI returned HTTP ' + response.status), { status: response.status });
     }
     const result = await response.json() as {
       status: string;

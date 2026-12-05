@@ -1,12 +1,13 @@
 // Real UI + real local API, using the existing WebGL recovery controls.
 // This checks state/accessibility, while background/tools/dayone-playthrough.mjs checks physical 3D navigation.
 import assert from 'node:assert/strict';
-import { launch } from '../../../background/tools/browser.mjs';
+import { launch, mockVoiceOutage } from '../../../background/tools/browser.mjs';
 import { createInitialLeads, createInitialMemory, computeActivityMetrics } from '../src/logic/simulationRules.ts';
 
 const base = process.env.SHIFT_URL || 'http://127.0.0.1:3000';
 const browser = await launch();
 const page = await browser.newPage({ viewport: { width: 1366, height: 1000 } });
+await mockVoiceOutage(page);
 page.setDefaultTimeout(30000);
 const errors = [];
 page.on('pageerror', error => errors.push(error.message));
@@ -15,10 +16,16 @@ await page.addInitScript(() => {
   HTMLCanvasElement.prototype.getContext = function(type, ...args) {
     return /webgl/i.test(type) ? null : original.call(this, type, ...args);
   };
-  // Audio hardware is not needed for this typed accessibility run. No API responses are mocked.
+  // The simulation API is real. Exercise the native fallback without sending billable speech requests.
   window.speechSynthesis.speak = utterance => {
+    (window.nativeLines ??= []).push(utterance.text);
     utterance.onstart?.(); setTimeout(() => utterance.onend?.(), 30);
   };
+  window.captionLines = [];
+  new MutationObserver(() => {
+    const text = document.querySelector('[data-testid="live-caption-bar"] p')?.textContent;
+    if (text && window.captionLines.at(-1) !== text) window.captionLines.push(text);
+  }).observe(document, { childList: true, characterData: true, subtree: true });
 });
 const button = name => page.getByRole('button', { name, exact: true });
 const tool = name => page.getByRole('navigation', { name: 'Office tools' }).getByRole('button', { name, exact: true });
@@ -36,7 +43,11 @@ async function dial(number, target, expectPickupRequest) {
   const pickup = expectPickupRequest ? page.waitForResponse(r => r.url().endsWith('/api/npc/respond')
     && r.request().postDataJSON()?.characterId === target && !r.request().postDataJSON()?.userMessage) : null;
   await button('Call').click();
-  if (pickup) assert.equal((await pickup).status(), 200);
+  if (pickup) {
+    const reply = await pickup;
+    assert.equal(reply.status(), 200);
+    await page.waitForFunction(text => window.captionLines.includes(text), (await reply.json()).spokenResponse);
+  }
   else await page.waitForTimeout(2100);
   await button('Put down desk phone').click();
 }
@@ -90,10 +101,17 @@ try {
   await tool('Handbook').click(); await button('Close handbook').click();
   await notes('Bakery: 100 customers, posters and ads for RM 2,200. Cafe: RM 5,000, six weeks, Wi-Fi.', true);
   const rejector = createInitialLeads().find(l => l.kind === 'rejector');
-  await dial(rejector.phone, rejector.id, false);
+  await dial(rejector.phone, rejector.id, true);
+  await page.getByTestId('live-caption-bar').getByText('Hello, who is calling?', { exact: true }).waitFor();
   assert.equal(await page.getByLabel('Say or type something', { exact: true }).isEnabled(), true);
-  assert.equal((await say('Hello, I am calling about your shop.', rejector.id)).leadOutcome, 'rejected');
-  await page.waitForTimeout(200);
+  const rejection = await say('Hello, I am calling about your shop.', rejector.id);
+  assert.equal(rejection.leadOutcome, 'rejected');
+  await page.waitForFunction(text => window.captionLines.includes(text), rejection.spokenResponse);
+  if (process.env.SHIFT_MOCK_VOICE === '1') {
+    assert.ok(rejection.audioId);
+    await page.waitForFunction(text => window.nativeLines?.includes(text), rejection.spokenResponse);
+  }
+  await page.waitForFunction(() => !document.querySelector('[data-testid="live-caption-bar"] [aria-label="Speaking audio"]'));
   await dial('555-0100', 'agency', true);
   assert.equal((await say('Could I have 25 more phone numbers please?', 'agency')).unlockDirectory, true);
   await tool('Desk phone').click();
@@ -152,4 +170,7 @@ try {
   assertFreshShift(await finish(), 'sales', idle.memory);
   assert.deepEqual(errors, []);
   console.log('PASS Product Analyst UI: requests, plan, notes, learning cards, debrief, clean role switch and zero-activity retry.');
+} catch (error) {
+  console.error('Observed dialogue counts', await page.evaluate(() => ({ captions: window.captionLines.length, native: window.nativeLines?.length ?? 0 })));
+  throw error;
 } finally { await browser.close(); }

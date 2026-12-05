@@ -31,9 +31,7 @@ test('the deployed API uses OpenAI for dialogue, meeting questions and active sh
     assert.deepEqual(Object.keys(schema.properties).sort(),[...schema.required].sort());
     const reply=body.text.format.name==='npc_reply' ?
       {spokenResponse:'Tell me what changed.',action:'stay',emotion:'neutral',unlockDirectory:false,leadOutcome:null,scheduleWalkIn:null} :
-      {overallScore:100,breakdown:{communication:20,listeningAndNotes:20,thinkingAndOrganization:20,composureUnderPressure:20},
-        whatYouDidGreat:'You wrote a note. You recorded a budget.',whatToImprove:'Ask for a date. Confirm the scope.',
-        careerFitRole:'sales',careerFitExplanation:'You listen carefully. You can follow up.'};
+      Object.fromEntries(Object.entries(JSON.parse(body.input).feedbackOptions).map(([field, choices]) => [field, choices.at(-1)]));
     return Response.json({status:'completed',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(reply)}]}]});
   });
   const app=await createSimulationApp();
@@ -57,6 +55,7 @@ test('the deployed API uses OpenAI for dialogue, meeting questions and active sh
   assert.equal(question.action,'stay');
   memory.notes='TimberKing has a budget of RM 5000. Check the lift size before delivery.';
   const report=await (await post('/api/evaluate',{memory})).json();
+  assert.equal(report.fallback, false);
   assert.ok(report.overallScore>0 && report.overallScore<100);
   assert.deepEqual(requests.map(r=>r.text.format.name),['npc_reply','npc_reply','shift_evaluation']);
   delete process.env.OPENAI_API_KEY;

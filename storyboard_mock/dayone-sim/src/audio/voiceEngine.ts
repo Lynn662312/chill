@@ -32,6 +32,11 @@ function getVoiceProfile(characterId: CharacterId): VoiceProfile {
 }
 
 class VoiceAndAudioEngine {
+  private speechVersion = 0;
+  private clip: HTMLAudioElement | null = null;
+  private speechTimer: ReturnType<typeof setTimeout> | undefined;
+  private replay: (() => void) | null = null;
+  private interrupted?: () => void;
   private audioCtx: AudioContext | null = null;
   private ambientGain: GainNode | null = null;
   private ambientSource: AudioBufferSourceNode | null = null;
@@ -228,6 +233,18 @@ class VoiceAndAudioEngine {
   }
 
   public stopSpeaking(): void {
+    this.speechVersion++;
+    this.interrupted?.();
+    this.interrupted = undefined;
+    this.replay = null;
+    clearTimeout(this.speechTimer);
+    if (this.clip) {
+      this.clip.onplaying = this.clip.onended = this.clip.onerror = null;
+      this.clip.pause();
+      this.clip.removeAttribute('src');
+      this.clip.load();
+      this.clip = null;
+    }
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
         window.speechSynthesis.cancel();
@@ -241,11 +258,17 @@ class VoiceAndAudioEngine {
     characterId: CharacterId,
     text: string,
     options: {
+      audioId?: string;
       isPhone?: boolean;
       onStart?: () => void;
       onEnd?: () => void;
+      onInterrupt?: () => void;
     } = {}
   ): void {
+    this.stopSpeaking();
+    const version = this.speechVersion;
+    this.replay = () => this.speakAsCharacter(characterId, text, options);
+    this.interrupted = options.onInterrupt;
     // Captions keep "client_requests.txt"; the voice says "client requests" instead of one run-together word.
     const cleanText = text.replace(/[*`#]/g, '').replace(/_+/g, ' ').trim();
     if (!cleanText) {
@@ -257,21 +280,72 @@ class VoiceAndAudioEngine {
       this.playPhoneLineHumPulse();
     }
 
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    let started = false;
+    let ended = false;
+    const start = () => {
+      if (version !== this.speechVersion || started || ended) return;
+      started = true;
       options.onStart?.();
+    };
+    const finish = () => {
+      if (version !== this.speechVersion || ended) return;
+      ended = true;
+      this.interrupted = undefined;
+      clearTimeout(this.speechTimer);
+      options.onEnd?.();
+    };
+    const speakLocally = () => this.speakInBrowser(characterId, cleanText, Boolean(options.isPhone), start, finish);
+    if (!options.audioId || typeof Audio === 'undefined') { speakLocally(); return; }
+    try {
+      const clip = new Audio();
+      this.clip = clip;
+      const unavailable = () => {
+        if (version !== this.speechVersion || this.clip !== clip || ended) return;
+        clearTimeout(this.speechTimer);
+        this.clip = null;
+        clip.onplaying = clip.onended = clip.onerror = null;
+        clip.pause();
+        clip.removeAttribute('src');
+        clip.load();
+        speakLocally();
+      };
+      clip.onplaying = () => {
+        if (version !== this.speechVersion || this.clip !== clip) return;
+        clearTimeout(this.speechTimer);
+        start();
+        this.speechTimer = setTimeout(unavailable, Math.max(25_000, cleanText.length * 150));
+      };
+      clip.onended = finish;
+      clip.onerror = unavailable;
+      clip.src = '/api/speech/' + encodeURIComponent(options.audioId);
+      this.speechTimer = setTimeout(unavailable, 14_000);
+      void clip.play().catch(unavailable);
+    } catch {
+      clearTimeout(this.speechTimer);
+      speakLocally();
+    }
+  }
+
+  public repeatSpeech(characterId?: CharacterId, text?: string, audioId?: string, isPhone?: boolean): void {
+    if (this.replay) this.replay();
+    else if (characterId && text) this.speakAsCharacter(characterId, text, { audioId, isPhone });
+  }
+
+  private speakInBrowser(characterId: CharacterId, cleanText: string, isPhone: boolean, start: () => void, finish: () => void) {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      start();
       const approxMs = Math.min(5000, Math.max(1200, cleanText.length * 45));
-      globalThis.setTimeout(() => options.onEnd?.(), approxMs);
+      this.speechTimer = setTimeout(finish, approxMs);
       return;
     }
 
     try {
-      window.speechSynthesis.cancel();
       const utterance = new SpeechSynthesisUtterance(cleanText);
       const profile = getVoiceProfile(characterId);
 
-      utterance.pitch = options.isPhone ? Math.min(1.3, profile.pitch + 0.08) : profile.pitch;
+      utterance.pitch = isPhone ? Math.min(1.3, profile.pitch + 0.08) : profile.pitch;
       utterance.rate = profile.rate;
-      utterance.volume = options.isPhone ? 0.88 : 1.0;
+      utterance.volume = isPhone ? 0.88 : 1.0;
 
       const voices = window.speechSynthesis.getVoices();
       const englishVoices = voices.filter((v) => v.lang.toLowerCase().startsWith('en'));
@@ -284,31 +358,17 @@ class VoiceAndAudioEngine {
         utterance.voice = preferred || englishVoices[0];
       }
 
-      let ended = false;
-      const finish = () => {
-        if (ended) return;
-        ended = true;
-        options.onEnd?.();
-      };
-
-      utterance.onstart = () => {
-        options.onStart?.();
-      };
+      utterance.onstart = start;
       utterance.onend = finish;
       utterance.onerror = finish;
 
-      window.speechSynthesis.speak(utterance);
-
       // Safety timer in case headless Chromium or muted browser never fires speechSynthesis onend
       const fallbackMs = Math.min(18000, Math.max(2500, cleanText.length * 68));
-      window.setTimeout(() => {
-        if (!ended && !window.speechSynthesis.speaking) {
-          finish();
-        }
-      }, fallbackMs);
+      this.speechTimer = setTimeout(finish, fallbackMs);
+      window.speechSynthesis.speak(utterance);
     } catch {
-      options.onStart?.();
-      window.setTimeout(() => options.onEnd?.(), 1500);
+      start();
+      this.speechTimer = setTimeout(finish, 1500);
     }
   }
 

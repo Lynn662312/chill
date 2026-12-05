@@ -13,6 +13,7 @@
     "test": "node --import tsx --test src/logic/*.test.ts tests/*.test.mjs",
     "test:playthrough": "node ../../background/tools/dayone-playthrough.mjs",
     "test:browser-state": "node --import tsx tests/browser-playthrough.mjs",
+    "test:scene": "node tests/scene-audit.mjs",
     "test:gemini-live": "node --import tsx tests/gemini-live.mjs"
   },
   "dependencies": {

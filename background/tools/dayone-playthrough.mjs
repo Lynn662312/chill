@@ -1,7 +1,7 @@
 // Run against the integrated Express app (dev or production) with the background project's browser tooling.
 // Every action uses mouse and keyboard input. The player walks to each object (2.2 m reach); nothing teleports.
 import assert from 'node:assert/strict';
-import { launch } from './browser.mjs';
+import { launch, mockVoiceOutage } from './browser.mjs';
 import { selectConversationTarget } from '../../storyboard_mock/dayone-sim/src/logic/conversationRouting.ts';
 
 const baseUrl = process.env.SHIFT_URL || 'http://127.0.0.1:3000';
@@ -9,11 +9,14 @@ const REACH = 2.2;
 const shifts = [
   { role: 'sales', button: 'Become a Sales', office: 'BeliFlow Sales office', models: ['sales-shell','reception','product_samples','deal_bell'],
     cast: { must: ['boss', 'manager'], never: ['mock_sales'] },
-    lounge: [['s','z',1.8],['a','x',-9.55],['s','z',11.02]], route: [['s', 'z', 1.8], ['a', 'x', -7.38], ['w', 'z', -2.73], ['d', 'x', -6.35]] },
+    lounge: [['s','z',1.8],['a','x',-9.55],['s','z',11.02]], route: [['s', 'z', 1.8], ['a', 'x', -7.38], ['w', 'z', -2.73], ['d', 'x', -6.35]],
+    // Carrying, the laptop in front of you stops you about 0.5 m short of the table edge (no clipping).
+    tableApproach: [['w','z',-6.2], ['a','x',-6.6]] },
   { role: 'analyst', button: 'Become a Product Analyst', office: 'BeliFlow Product Manager studio', models: ['studio-shell','monitor','hi3d-modern-office-building-3d-miniature-model-allparts-20261205-184735'],
     cast: { must: ['boss', 'manager', 'mock_sales', 'customer_handicraft', 'customer_cafe'], never: [] },
     // Follow the south wall past the collaboration desks and the plant at (8.2, 5.2).
-    lounge: [['s','z',2.5],['a','x',-0.67],['s','z',6.16],['d','x',6.5],['s','z',6.16],['d','x',9.26],['w','z',1.1],['d','x',10.8]], route: [['s', 'z', 2.5], ['a', 'x', -3.1]] },
+    lounge: [['s','z',2.5],['a','x',-0.67],['s','z',6.16],['d','x',6.5],['s','z',6.16],['d','x',9.26],['w','z',1.1],['d','x',10.8]], route: [['s', 'z', 2.5], ['a', 'x', -2.7]],
+    tableApproach: [['a','x',-4.65]] },
 ];
 
 // Observe the rendered scene to locate the real meshes, and record the avatar every frame
@@ -88,6 +91,42 @@ async function assertLaptopInHands(page, where) {
   assert.ok(Math.abs(carry.side) < 0.05, `${where}: laptop centred between both hands (${carry.side.toFixed(2)} m off)`);
   assert.ok(carry.y > 0.95 && carry.y < 1.3, `${where}: laptop at forearm height (${carry.y.toFixed(2)} m)`);
 }
+
+// First person: your own forearms hold the laptop in the lower middle of the view (a second render
+// pass over the office), and the world copy on the hidden avatar is kept off the camera's layer.
+async function assertFirstPersonCarry(page, where) {
+  await page.waitForFunction(() => window.shiftFrame.scene.userData.firstPersonCarry?.visible, null, { timeout: 15000 });
+  const fp = await page.evaluate(() => {
+    const { scene, camera } = window.shiftFrame;
+    const root = scene.userData.firstPersonCarry;
+    root.updateMatrixWorld(true);
+    const p = root.getObjectByName('carried_laptop').getWorldPosition(camera.position.clone()).project(camera);
+    let worldCopyOnCamera = false;
+    scene.getObjectByName('carried_laptop').traverse(o => { if (o.isMesh && o.layers.test(camera.layers)) worldCopyOnCamera = true; });
+    let forearms = 0;
+    root.traverse(o => { if (o.isMesh && o.geometry.type === 'CylinderGeometry') forearms++; });
+    return { x: p.x, y: p.y, z: p.z, worldCopyOnCamera, forearms };
+  });
+  assert.ok(Math.abs(fp.x) < 0.2 && fp.y < -0.2 && fp.y > -1 && fp.z < 1,
+    `${where}: first-person laptop sits low in the middle of the view (${fp.x.toFixed(2)}, ${fp.y.toFixed(2)})`);
+  assert.equal(fp.worldCopyOnCamera, false, `${where}: the avatar's own laptop is not drawn into the first-person view`);
+  assert.equal(fp.forearms, 2, `${where}: both forearms hold the laptop`);
+}
+
+// A coarse fingerprint of the meeting-room screen's picture (its canvas texture).
+const screenPicture = page => page.evaluate(() => {
+  const canvas = window.shiftFrame.scene.getObjectByName('presentation_screen').material.map.image;
+  const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+  let sum = 0;
+  for (let i = 0; i < data.length; i += 4 * 97) sum += data[i] + data[i + 1] * 3 + data[i + 2] * 7;
+  return sum;
+});
+const hdmiState = page => page.evaluate(() => {
+  const { scene } = window.shiftFrame;
+  const shown = name => { let o = scene.getObjectByName(name); if (!o) return false;
+    for (; o; o = o.parent) if (!o.visible) return false; return true; };
+  return { hub: shown('hdmi_hub'), held: shown('held_hdmi_cable'), connected: shown('hdmi_connected_cable') };
+});
 
 // Screen point of a visible interactable, plus its floor distance from the avatar.
 function findProp(page, target, label, timeout = 30000) {
@@ -306,10 +345,87 @@ async function objective(page) {
   return page.getByTestId('objective-guide').getAttribute('data-objective');
 }
 
+async function verifyBossVisit(browser) {
+  const page = await browser.newPage({ viewport: { width: 900, height: 640 } });
+  let stage = 'opening the studio';
+  try {
+    await mockVoiceOutage(page);
+    await page.addInitScript(observeScene);
+    // Advance the shift clock only. Character movement still uses actual rendered frames.
+    await page.addInitScript(() => {
+      const interval = window.setInterval.bind(window), clear = window.clearInterval.bind(window);
+      const ticks = new Map();
+      let id = -1;
+      window.setInterval = (fn, ms, ...args) => {
+        if (ms !== 1000 || typeof fn !== 'function') return interval(fn, ms, ...args);
+        ticks.set(--id, () => fn(...args));
+        return id;
+      };
+      window.clearInterval = handle => { if (!ticks.delete(handle)) clear(handle); };
+      window.visitSeconds = 0;
+      window.advanceVisitClock = seconds => {
+        window.visitSeconds += seconds;
+        for (let i = 0; i < seconds; i++) for (const tick of ticks.values()) tick();
+      };
+    });
+    await page.goto(baseUrl);
+    await page.getByRole('button', { name: 'Become a Product Analyst', exact: true }).click();
+    await page.waitForFunction(() => window.shiftFrame?.scene.getObjectByName('character_boss')
+      && document.querySelector('[data-testid="office-canvas-mount"]')?.getAttribute('aria-busy') === 'false');
+    const bossPosition = () => page.evaluate(() => window.shiftFrame.scene.getObjectByName('character_boss').position.toArray());
+    const home = await bossPosition();
+    stage = 'walking away from the desk';
+    await resetTrack(page);
+    await setView(page, 'third');
+    await walkRoute(page, [['s','z',2.5],['a','x',-0.67],['s','z',5.9]]);
+    // Only the world positions are sampled from this point. Keep software WebGL inexpensive.
+    await page.setViewportSize({ width: 480, height: 320 });
+    const visit = async (at, trigger) => {
+      stage = trigger;
+      const response = page.waitForResponse(r => r.url().endsWith('/api/npc/respond')
+        && r.request().postDataJSON()?.triggerEvent === trigger, { timeout: 180_000 });
+      const timer = await page.evaluate(target => {
+        window.advanceVisitClock(Math.max(0, target - window.visitSeconds));
+        return window.setInterval(() => window.advanceVisitClock(1), 1010);
+      }, at);
+      const reply = await (await response).json();
+      await page.evaluate(handle => window.clearInterval(handle), timer);
+      assert.equal(reply.targetId, 'boss');
+      assert.ok(reply.spokenResponse.length);
+      const distance = await page.evaluate(() => {
+        const scene = window.shiftFrame.scene, p = scene.getObjectByName('player_avatar').position;
+        const boss = scene.getObjectByName('character_boss').position;
+        return Math.hypot(p.x - boss.x, p.z - boss.z);
+      });
+      assert.ok(distance <= 3.1, 'Richard speaks once he reaches the player');
+    };
+    await visit(111, 'pre_meeting_checkin');
+    stage = 'return to office';
+    await page.evaluate(() => window.advanceVisitClock(21));
+    await page.waitForFunction(([x,,z]) => {
+      const p = window.shiftFrame.scene.getObjectByName('character_boss').position;
+      return Math.hypot(p.x - x, p.z - z) < 0.25;
+    }, home, { timeout: 180_000 });
+    await page.evaluate(() => window.advanceVisitClock(1200 - window.visitSeconds));
+    await visit(1231, 'late_for_meeting_scold');
+    await assertNoTeleport(page, 'boss visit, return to office and meeting reminder');
+    console.log('PASS Richard walked to the player, returned to his office and delivered the meeting reminder.');
+  } catch (error) {
+    const positions = await page.evaluate(() => window.shiftFrame?.scene.children
+      .filter(item => item.name === 'player_avatar' || item.name === 'character_boss')
+      .map(item => [item.name, item.position.x, item.position.z]));
+    throw new Error('Boss visit stopped at ' + stage + ' with positions ' + JSON.stringify(positions), { cause: error });
+  } finally { await page.close(); }
+}
+
 const browser = await launch();
 try {
   for (const shift of shifts) {
     const page = await browser.newPage({ viewport: { width: 1152, height: 768 } });
+    await mockVoiceOutage(page);
+    await page.addInitScript(() => {
+      if (navigator.mediaDevices) navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('Camera disabled for this test', 'NotAllowedError'); };
+    });
     page.setDefaultTimeout(30000);
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
@@ -364,20 +480,42 @@ try {
     await page.waitForSelector('[data-laptop="carrying"]');
     assert.equal(await objective(page), 'take_hdmi');
     await assertLaptopInHands(page, shift.role + ' at the desk');
+    await assertFirstPersonCarry(page, shift.role + ' at the desk');
 
     // Walk (third person) into the glass meeting room. The camera keeps following the player.
     await setView(page, 'third');
     await walkRoute(page, shift.route);
+    await faceNorth(page);
+    const cableInstruction = page.getByText('Pick up the HDMI cable on the meeting table.');
     await page.keyboard.down('w');
-    try { await page.getByText('Pick up the HDMI cable on the table.').waitFor(); }
+    let inside;
+    try { inside = await cableInstruction.waitFor({ timeout: 8000 }).then(() => true, () => false); }
     finally { await page.keyboard.up('w'); }
+    if (!inside) {
+      // A visiting colleague can occupy the direct line through the doorway.
+      await walkUpTo(page, 'meeting_hdmi', 1.8);
+    }
+    // In the studio the connector is within reach from the hall. Step across the actual
+    // room threshold before expecting meeting controls, even when the connector is close.
+    await walkRoute(page, shift.tableApproach);
+    if (!(await cableInstruction.isVisible())) {
+      await page.keyboard.down('w');
+      try { await cableInstruction.waitFor({ timeout: 15000 }); }
+      finally { await page.keyboard.up('w'); }
+    }
+    await cableInstruction.waitFor();
     await page.waitForTimeout(400);
     await assertCameraFollows(page, 'third');
 
     await assertLaptopInHands(page, shift.role + ' after walking to the meeting room');
     await walkUpTo(page, 'meeting_hdmi', 1.95);
+    const noSignal = await screenPicture(page);
+    assert.deepEqual(await hdmiState(page), { hub: true, held: false, connected: false }, 'cable lies by the hub at first');
     await clickProp(page, 'meeting_hdmi');
-    await page.getByText('Now click the table to set your laptop down').waitFor();
+    await page.getByText('Now click the meeting table to set your laptop down').first().waitFor();
+    // Taking the loose plug: the hub end stays connected and a cable runs from it to your hand.
+    await page.waitForFunction(() => window.shiftFrame.scene.getObjectByName('held_hdmi_cable').visible);
+    assert.deepEqual(await hdmiState(page), { hub: true, held: true, connected: false }, 'cable runs from the hub to your hand');
     assert.equal(await objective(page), 'place_laptop');
     // The loose end is in the player's hand, and the cable runs back to the hub.
     await page.waitForFunction(() => window.shiftFrame.scene.getObjectByName('held_hdmi_plug').visible);
@@ -394,12 +532,23 @@ try {
     await page.waitForSelector('[data-laptop-placed="true"]');
     assert.equal(await page.locator('[data-state="office"]').getAttribute('data-laptop'), 'carrying');
     assert.equal(await objective(page), 'plug_hdmi');
+    assert.equal(await screenPicture(page), noSignal, 'the screen stays on NO SIGNAL until the cable is in the laptop');
     // Step 2: plug the cable into the laptop. Only then does the display switch over.
     await page.waitForFunction(() => { let found = false;
       window.shiftFrame.scene.traverseVisible(o => { if (o.userData.interactType === 'meeting_laptop') found = true; }); return found; });
     await clickProp(page, 'meeting_laptop');
     await page.waitForSelector('[data-laptop="meeting_table"]');
     assert.equal(await objective(page), 'pitch');
+    // Plugged in: the cable runs hub to laptop, and the screen shows your laptop's picture.
+    await page.waitForFunction(() => window.shiftFrame.scene.getObjectByName('hdmi_connected_cable').visible);
+    assert.deepEqual(await hdmiState(page), { hub: true, held: false, connected: true }, 'cable plugged into the laptop');
+    await page.waitForFunction(before => {
+      const canvas = window.shiftFrame.scene.getObjectByName('presentation_screen').material.map.image;
+      const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+      let sum = 0;
+      for (let i = 0; i < data.length; i += 4 * 97) sum += data[i] + data[i + 1] * 3 + data[i + 2] * 7;
+      return sum !== before;
+    }, noSignal, { timeout: 5000 });
     // One end of the cable stays in the hub; the loose connector is no longer lying on the table.
     await page.waitForFunction(() => {
       let looseVisible = false;
@@ -408,6 +557,11 @@ try {
     }, null, { timeout: 3000 });
     await assertNoTeleport(page, shift.role + ' walk to meeting');
 
+    const openingQuestion = page.waitForResponse(r => r.url().endsWith('/api/meeting/question'));
+    await page.getByRole('button', { name: 'Start pitch', exact: true }).click();
+    const panelReply = await (await openingQuestion).json();
+    assert.ok(panelReply.spokenResponse);
+    await page.getByTestId('live-caption-bar').getByText(panelReply.spokenResponse, {exact: true}).waitFor();
     await page.getByRole('button', { name: 'Next slide' }).click();
     await page.getByRole('button', { name: 'End Day' }).click();
     const reportPromise = page.waitForResponse(response => response.url().endsWith('/api/evaluate'), { timeout: 120000 });
@@ -451,6 +605,7 @@ try {
     console.log(shift.office + ' passed');
     await page.close();
   }
+  await verifyBossVisit(browser);
 } finally {
   await browser.close();
 }

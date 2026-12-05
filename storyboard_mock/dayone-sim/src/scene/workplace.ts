@@ -9,10 +9,31 @@ import { salesRoom, studioRoom, salesDressing, studioDressing, interiorFootprint
 import { createContactShadowTexture } from './textures';
 import { OfficeModels, interiorFile } from './officeModels';
 import type { ConversationSpace, WallOccluder } from '../logic/conversationRouting';
+import type { SeatSpot } from './characterBuilder';
 
 const point = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const offset = (base: THREE.Vector3, x: number, y: number, z: number) =>
   point(base.x + x, base.y + y, base.z + z);
+
+// Floor radius used for every walking person's route (shoulders and swinging arms fit inside it).
+export const PERSON_RADIUS_M = 0.3;
+// Distance in front of a chair's centre where a person stands before sitting down.
+const SEAT_FRONT_M = 0.35;
+// Seat height until the chair GLB has loaded and been measured.
+export const DEFAULT_SEAT_HEIGHT_M = 0.45;
+
+export interface ChairSeat extends SeatSpot {
+  front: THREE.Vector3;
+  entry: THREE.Vector3;
+}
+
+function seatAt(centre: THREE.Vector3, yaw: number, entry: THREE.Vector3): ChairSeat {
+  return {
+    x: centre.x, z: centre.z, yaw, height: DEFAULT_SEAT_HEIGHT_M,
+    front: point(centre.x + Math.sin(yaw) * SEAT_FRONT_M, 0, centre.z + Math.cos(yaw) * SEAT_FRONT_M),
+    entry,
+  };
+}
 
 function salesFixture(id: string, surfaceHeight: number) {
   const { position } = salesLayout.objects.find(item => item.id === id)!;
@@ -39,7 +60,8 @@ export function missionLayout(role: RoleType) {
   const door = sales ? point(-6.1, 0, -3.5) : point(-2.7, 0, -1.5);
   const meetingBounds = sales
     ? { minX: -13.9, maxX: -5.12, minZ: -9.9, maxZ: door.z - 0.15 }
-    : { minX: -9.1, maxX: -2.06, minZ: -6.6, maxZ: door.z - 0.1 };
+    // The laptop can meet the furniture just inside the studio carpet's front edge.
+    : { minX: -9.1, maxX: -2.06, minZ: -6.6, maxZ: door.z };
   const bounds = (sales ? salesRoom : studioRoom).room;
   const playerDeskHead = point(spawn.x, 1.48, spawn.z);
   return {
@@ -58,8 +80,16 @@ export function missionLayout(role: RoleType) {
       phone: { pos: offset(desk, -0.8, 0.56, 1.05), look: offset(desk, -0.86, 0.1, 0.28) },
       meeting: { pos: offset(presenter, 0, 1.62, 0), look: offset(table, 0, 0.2, 0) },
     },
+    // Real chairs. `front` is where a person stands before sitting back into the chair; `entry` is a
+    // clear aisle point (0.3 m from every collider) that links the chair to the walk graph, so nobody
+    // crosses a desk or the chair itself on the way in or out. Heights are measured once the GLBs load.
+    seats: {
+      bossOffice: seatAt(sales ? point(10.6, 0, -8.6) : point(6.2, 0, -2.45), sales ? 0 : Math.PI,
+        sales ? point(9.0, 0, -8.25) : point(6.95, 0, -2.8)),
+      visitor: seatAt(point(desk.x, 0, desk.z - 1.28), 0, point(desk.x + 0.75, 0, desk.z - 0.93)),
+    },
     waypoints: {
-      bossOfficeSeat: sales ? point(10.6, 0, -8.35) : point(6.2, 0, -2.45),
+      bossOfficeSeat: sales ? point(10.6, 0, -8.6) : point(6.2, 0, -2.45),
       bossDeskVisit: point(desk.x + 1.65, 0, desk.z + 0.65),
       managerDeskVisit: point(desk.x - 1.55, 0, desk.z + 0.55),
       managerStandby: sales ? point(-3.85, 0, -2.5) : point(1.35, 0, -1.65),
@@ -69,8 +99,11 @@ export function missionLayout(role: RoleType) {
       // Product Analyst clients wait in the lounge. Sales customers arrive through reception instead.
       bakeryStandby: sales ? point(-6.9, 0, 10.6) : point(-6.6, 0, 1.15),
       cafeStandby: sales ? point(-5.1, 0, 10.6) : point(-4.85, 0, 1.25),
-      meetingBossSeat: offset(table, -0.65, -table.y, -1.13),
-      meetingManagerSeat: offset(table, 0.65, -table.y, -1.13),
+      // The conference chairs are fused into the table model and tucked under its top, so nobody can
+      // get into one without passing through an armrest. The panel stands beside the table instead,
+      // clear of the presenter's walk from the door and of the display.
+      meetingBossSpot: sales ? point(-9.3, 0, -4.4) : point(-8.0, 0, -4.4),
+      meetingManagerSpot: sales ? point(-8.1, 0, -4.4) : point(-8.0, 0, -3.2),
       playerDeskHead, playerMeetingHead: offset(presenter, 0, 1.5, 0),
     },
   };
@@ -198,8 +231,36 @@ export function buildWorkplace(scene: THREE.Scene, renderer: THREE.WebGLRenderer
   models.mount(scene, interiorFile(sales ? 'sales-shell' : 'studio-shell'), model => {
     model.getObjectByName('Ceiling')?.traverse(child => { child.castShadow = false; });
   });
-  if (sales) furnishSales(scene, models, collision);
-  else furnishStudio(scene, models, collision);
+  if (sales) {
+    furnishSales(scene, models, collision);
+    // The boss's chair was tucked against the desk edge. Pull it back so he can stand in front of
+    // it and sit down without his body going into the desk (chair, collider and seat move together).
+    const bossChair = scene.getObjectByName('manager-chair');
+    const bossChairBox = collision.boxes.find(box => box.id === 'manager-chair');
+    const pullBack = layout.seats.bossOffice.z - (bossChair?.position.z ?? layout.seats.bossOffice.z);
+    if (bossChair && bossChairBox) {
+      bossChair.position.z += pullBack;
+      bossChairBox.minZ += pullBack;
+      bossChairBox.maxZ += pullBack;
+    }
+  } else {
+    furnishStudio(scene, models, collision);
+    // Visitors sit across the desk from you, so the studio needs the same visitor chair as Sales.
+    const chairAsset = assetFiles.find(asset => asset.role === 'chair')!;
+    const { x, z, yaw } = layout.seats.visitor;
+    const chair = models.mount(scene, 'models/workplace/' + chairAsset.id + '.glb', model => {
+      const box = new THREE.Box3().setFromObject(model);
+      const size = box.getSize(new THREE.Vector3());
+      const center = box.getCenter(new THREE.Vector3());
+      const scale = 0.65 / Math.max(size.x, size.z);
+      model.scale.setScalar(scale);
+      model.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
+      collision.addFootprint({ x, z, rotationY: yaw, size: [size.x * scale, size.z * scale], id: 'visitor-chair' });
+    });
+    chair.name = 'visitor-chair';
+    chair.position.set(x, layout.furnitureBase, z);
+    chair.rotation.y = yaw;
+  }
   for (const [name, x, y, z, angle, scale = 1] of (sales ? salesDressing : studioDressing) as Dressing[]) {
     const prop = models.mount(scene, interiorFile(name));
     prop.position.set(x, y, z);

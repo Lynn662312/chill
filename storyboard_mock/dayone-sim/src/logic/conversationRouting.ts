@@ -63,6 +63,6 @@ export function memoryForConversation(memory: SimulationMemory, target: Characte
     meetingTranscript: [], actionLog: [], eventLog: [], reflection: null,
     dialogueLog: memory.dialogueLog.filter(entry => entry.channel === channel && (entry.speaker === 'student'
       ? entry.conversationWith && identity(entry.conversationWith) === owner
-      : identity(entry.speaker) === owner)),
+      : identity(entry.speaker) === owner && (!entry.conversationWith || identity(entry.conversationWith) === owner))),
   };
 }

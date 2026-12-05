@@ -67,10 +67,10 @@ export function buildMissionProps(scene: THREE.Scene, renderer: THREE.WebGLRende
     });
     return holder;
   }
-  prop(desk,'desk-inlay',[0,0,0]);
+  const inlay = prop(desk,'desk-inlay',[0,0,0]);
   const deskLaptopGroup = laptop(desk,[.81,.006,.15]);
   const deskLaptopHit = hit(deskLaptopGroup,[0,.18,-.02],[.56,.38,.42],'pc_desk','Work laptop');
-  prop(desk,'dock',[.49,.004,.02]);
+  const dock = prop(desk,'dock',[.49,.004,.02]);
   const deskDockHitProxy = hit(desk,[.71,.08,.14],[.46,.16,.36],'desk_dock','Laptop dock');
   const mobile = prop(desk,'smartphone',[.53,.006,.47],-.24);
   const mobileHit = hit(mobile,[0,.035,0],[.14,.09,.19],'mobile_phone','Your phone');
@@ -87,7 +87,7 @@ export function buildMissionProps(scene: THREE.Scene, renderer: THREE.WebGLRende
   const phoneHit = hit(phone,[0,.09,0],[.32,.2,.30],'phone','Desk phone');
   const book=prop(desk,'handbook',[-.52,.004,.41],.18);
   const handbookHit = hit(book,[0,.05,0],[.32,.14,.36],'handbook','Handbook');
-  prop(desk,'pen',[-.68,.005,.42],.42);
+  const pen = prop(desk,'pen',[-.68,.005,.42],.42);
 
   const conference = group(scene,layout.hdmi.toArray());
   conference.rotation.y = layout.meetingYaw;
@@ -101,6 +101,8 @@ export function buildMissionProps(scene: THREE.Scene, renderer: THREE.WebGLRende
   meetingLaptopGroup.visible=false;
   // The plugged-in cable only shows once the connector is in the laptop's port.
   const meetingConnectedCable = prop(meetingLaptopGroup,'hdmi-connected',[0,0,0]);
+  meetingConnectedCable.name = 'hdmi_connected_cable';
+  hub.name = 'hdmi_hub';
   const meetingLaptopHit = hit(meetingLaptopGroup,[0,.18,-.02],[.56,.38,.42],'pc_desk','Your laptop');
   // Port light beside the plug: glows green once the cable is in.
   const portGlowMat = new THREE.MeshStandardMaterial({color:0x10b981, emissive:0x10b981, emissiveIntensity:0});
@@ -119,6 +121,7 @@ export function buildMissionProps(scene: THREE.Scene, renderer: THREE.WebGLRende
   const heldCable = new THREE.Mesh(new THREE.BufferGeometry(), cableMat);
   heldCable.visible = false;
   heldCable.castShadow = true;
+  heldCable.name = 'held_hdmi_cable';
   scene.add(heldCable);
   const heldPlug = new THREE.Group();
   const plugBody = new THREE.Mesh(new THREE.BoxGeometry(.022,.016,.046), cableMat);
@@ -185,7 +188,7 @@ export function buildMissionProps(scene: THREE.Scene, renderer: THREE.WebGLRende
   const slideTexture=new THREE.CanvasTexture(slideCanvas);
   slideTexture.colorSpace=THREE.SRGBColorSpace;
   slideTexture.anisotropy=maxAniso;
-  surface(display,liveScreen(slideTexture,.16),3.22,1.81,[0,0,.044]);
+  surface(display,liveScreen(slideTexture,.16),3.22,1.81,[0,0,.044]).name='presentation_screen';
 
   const sales = layout.name === 'BeliFlow Sales office';
   const boardCanvas = document.createElement('canvas');
@@ -237,13 +240,55 @@ export function buildMissionProps(scene: THREE.Scene, renderer: THREE.WebGLRende
   }
   const sideFaces = attachDisplays(layout.side, layout.sideScale, sideMonitorMat, 'pc_colleague');
   const deskFaces = attachDisplays(layout.desk, 1, deskMonitorMat, 'pc_desk');
+  // Everything that rests on the desk (on its inlay) or on the meeting table, in settling order.
+  // Placed heights were estimates; settleProps measures the real top.
+  const resting: THREE.Object3D[] = [deskLaptopGroup, dock, mobile, phone, book, pen,
+    hub, meetingHdmiLooseGroup, meetingLaptopGroup];
+  function visualBounds(object: THREE.Object3D) {
+    object.updateWorldMatrix(true, true);
+    const box = new THREE.Box3();
+    object.traverse(child => {
+      const mesh = child as THREE.Mesh;
+      // Hit proxies are invisible boxes: they are not part of what you see resting on the surface.
+      if (!mesh.isMesh || (mesh.material as THREE.Material).visible === false) return;
+      mesh.geometry.computeBoundingBox();
+      box.union(mesh.geometry.boundingBox!.clone().applyMatrix4(mesh.matrixWorld));
+    });
+    return box;
+  }
+  type SurfaceAt = (x: number, z: number, fromY: number, also: THREE.Object3D[]) => number | null;
+  /** Rest each prop on the highest surface under its footprint (no floating, no sinking into the top). */
+  function settleProps(surfaceAt: SurfaceAt) {
+    // The inlay is the desk-top skin: its lip wraps down the desk edge, so it is authored in place
+    // and only serves as the surface the desk props rest on.
+    const settled: THREE.Object3D[] = [inlay];
+    const report: Record<string, number> = {};
+    for (const item of resting) {
+      const box = visualBounds(item);
+      if (box.isEmpty()) continue;
+      const inset = (a: number, b: number, t: number) => a + (b - a) * t;
+      let top = -Infinity;
+      for (const [tx, tz] of [[.5,.5],[.15,.15],[.85,.15],[.15,.85],[.85,.85]]) {
+        const y = surfaceAt(inset(box.min.x, box.max.x, tx), inset(box.min.z, box.max.z, tz), box.min.y + 0.12, settled);
+        if (y !== null) top = Math.max(top, y);
+      }
+      // Only small corrections: a large one means the ray found something else, so leave the prop.
+      const lift = top + 0.001 - box.min.y;
+      if (Number.isFinite(lift) && Math.abs(lift) <= 0.06) item.position.y += lift;
+      report[item.name || item.children[0]?.userData.assetId || 'prop'] = +(Number.isFinite(lift) ? lift : 0).toFixed(4);
+      settled.push(item);
+    }
+    return report;
+  }
   // Where each interaction is measured from for the 2.2 m reach rule.
   const anchors = {
     pc_desk: deskLaptopHit, meeting_laptop: meetingLaptopHit, desk_dock: deskDockHitProxy,
     mobile_phone: mobileHit, phone: phoneHit, handbook: handbookHit,
     meeting_hdmi: meetingHdmiHitProxy, meeting_table: meetingTableHit, pc_colleague: sideFaces[0],
   };
-  return { interactables, anchors, deskLaptopGroup, meetingLaptopGroup, meetingConnectedCable, meetingLaptopHit, carriedLaptop, deskDockHitProxy,
+  deskLaptopGroup.name = 'desk_laptop';
+  meetingLaptopGroup.name = 'meeting_laptop';
+  return { settleProps, missionRoots: [desk, conference], interactables, anchors, deskLaptopGroup, meetingLaptopGroup, meetingConnectedCable, meetingLaptopHit, carriedLaptop, deskDockHitProxy,
     smartphone: mobile, meetingTableHit, portGlowMat, hubPortWorld, setHeldCable, objectiveStar,
     meetingHdmiLooseGroup, meetingHdmiLedMat, meetingHdmiHitProxy, deskMonitorCanvas, deskMonitorTexture,
     deskMonitorMat, sideMonitorCanvas, sideMonitorTexture, sideMonitorMat, phoneHandset, phoneLedMat,

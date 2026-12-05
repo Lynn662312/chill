@@ -161,11 +161,11 @@ export function MeetingOverlay({
                   ? 'Your laptop is still at your desk. Bring it here to present.'
                   : laptopPlaced
                     ? hdmiHeld
-                      ? 'Click your laptop on the table to plug the cable in.'
+                      ? 'Click your laptop on the meeting table to plug the HDMI cable in.'
                       : 'Pick up the loose end of the HDMI cable. The other end stays in the screen hub.'
                     : hdmiHeld
-                      ? 'Now click the table to set your laptop down.'
-                      : 'Pick up the HDMI cable on the table. The other end is already in the screen hub.'}
+                      ? 'Now click the meeting table to set your laptop down.'
+                      : 'Pick up the HDMI cable on the meeting table. The other end stays in the screen hub.'}
               </span>
             </p>
             {laptopPlaced && (

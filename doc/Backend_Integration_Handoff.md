@@ -4,8 +4,8 @@ The server accepts `space: { userPos, npcs, wallOccluders }` or those three fiel
 
 The server confirms the listener before the client records a student turn. A stale phone ID cannot override office geometry. Office and telephone transcripts are isolated even when a visitor and a lead represent the same person. Analyst bakery and cafe visitors follow up on Alex's existing client requests. Sales walk-in bookings use the existing phone funnel.
 
-`ai/` has local environment files but no server source. No `/api/ai/*` proxy is enabled or assumed. `AI_BACKEND_URL` is reserved until that server's actual contract can be inspected.
+The external character branch at `cf28a1a` uses a session token, multiple acoustic listeners and a different Analyst roster. CareerSim keeps its four simulation routes and its own role memory. The local voice route reuses the reviewed ElevenLabs bridge and clip cache. Set a newly rotated server-side `ELEVENLABS_API_KEY` to enable cloud playback. `AI_BACKEND_URL` remains reserved.
 
 Use `npm run test:gemini-live` for a real Google call. Use `npm run test:browser-state` and `npm run test:playthrough` against an offline local server for repeatable browser checks. Both browser suites send player actions to Express. The 3D suite uses the actual scene geometry and the recovery suite checks the saved work, report, replay and both directions of role switching. The verification report records the results and known gaps. [Backend verification report](Backend_Verification_Report.md)
 
-Both physical paths passed with the real office API. The studio path follows the south wall around the plant, and the test waits for the rendered laptop before interacting with it. The game server on port 3000 returned a live Gemini reply to an in-office cafe follow-up.
+The studio test follows the south wall around the plant. Both physical paths wait for the rendered laptop before interacting with it. On 6 December the Gemini smoke generated a live visitor reply, a panel question and report feedback. The game server on port 3000 was configured for OpenAI and returned a live bakery visitor reply.

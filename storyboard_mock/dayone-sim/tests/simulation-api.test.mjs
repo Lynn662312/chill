@@ -76,6 +76,85 @@ test('zero activity for both roles makes no provider call, even after automatic 
   assert.equal(calls, 0);
 });
 
+test('empty generated dialogue uses a playable fallback for both office and meeting turns', async t => {
+  const {post} = await service(t, {provider: {name:'gemini', generate: async () => ({ spokenResponse:'  ', action:'stay', emotion:'neutral' })}});
+  const memory = createInitialMemory('analyst');
+  for (const [route, input] of [['/api/npc/respond', {characterId:'manager'}], ['/api/meeting/question', {speaker:'boss'}]]) {
+    const {json, status} = await post(route, {memory, ...input});
+    assert.equal(status, 200);
+    assert.equal(json.fallback, true);
+    assert.ok(json.spokenResponse.trim());
+  }
+});
+
+test('grading sees the entire player transcript and role work without private NPC turns or reflection', async t => {
+  const requests = [];
+  const { post } = await service(t, { provider: { name: 'gemini', generate: async request => {
+    const input = JSON.parse(request.contents);
+    requests.push(input);
+    assert.doesNotMatch(request.systemInstruction + request.contents, /PRIVATE_SENTINEL/);
+    return Object.fromEntries(Object.entries(input.feedbackOptions).map(([key, choices]) => [key, choices.at(-1)]));
+  } } });
+  for (const role of ['sales','analyst']) {
+    const m = createInitialMemory(role);
+    m.notes = 'The bakery needs to check its budget.';
+    const entry = (i, speaker, channel, text, conversationWith) => ({ id: String(i), timestamp: i, speakerLabel: speaker, speaker, channel, text, conversationWith });
+    m.dialogueLog = [
+      entry(0, 'student','desk','first conversation', 'manager'),
+      ...Array.from({ length: 20 }, (_, i) => entry(i+1, 'boss','desk','check-in ' + i)),
+      entry(21, 'student','phone','my buyer follow-up','lead_44'),
+      entry(22, 'student','meeting','my meeting pitch','boss'),
+      entry(23, 'manager','desk','PRIVATE_SENTINEL colleague aside','boss'),
+      entry(24, 'lead_1','desk','PRIVATE_SENTINEL unspawned'),
+    ];
+    m.reflection = { enjoyed: 'PRIVATE_SENTINEL reflection', drained: '', tryAgain: '' };
+    m.actionLog.push({ id: 'a', actionId: 'notes_written', at: 1 }, { id: 'b', actionId: 'said', at: 2, detail: 'PRIVATE_SENTINEL obsolete snippet' });
+    m.meetingTranscript = ['my full pitch'];
+    if (role === 'sales') {
+      m.techSpec.proposedSolution = 'PRIVATE_SENTINEL wrong-role plan';
+      m.salesSummaryReport = 'Bakery next step';
+    } else {
+      m.salesSummaryReport = 'PRIVATE_SENTINEL wrong-role summary';
+      m.techSpec.coreFeatures = 'Bakery mobile ordering';
+    }
+    const result = (await post('/api/evaluate', { memory: m })).json;
+    assert.equal(result.fallback, false);
+    assert.equal(result.overallScore, deterministicEvaluation(m).overallScore);
+    const ctx = requests.at(-1).session;
+    assert.equal(ctx.conversation.length, 23);
+    assert.equal(ctx.conversation[0].text, 'first conversation');
+    assert.equal(ctx.conversation.at(-2).text, 'my buyer follow-up');
+    assert.equal(ctx.conversation.at(-1).text, 'my meeting pitch');
+    assert.deepEqual(ctx.meeting.transcript, m.meetingTranscript);
+    assert.ok(ctx.tasks.length && ctx.evidence.hasAnyActivity);
+    assert.equal(ctx.actions[0].actionId, 'notes_written');
+    assert.equal(role === 'sales' ? ctx.work.summary : ctx.work.coreFeatures, role === 'sales' ? 'Bakery next step' : 'Bakery mobile ordering');
+    for (const key of Object.keys(requests.at(-1).feedbackOptions)) assert.equal(result[key].match(/[.!?]+/g).length, 2);
+  }
+});
+
+test('invented praise, role and score cannot enter the report', async t => {
+  const { post } = await service(t, { provider: { name: 'openai', generate: async () => ({
+    overallScore: 100, careerFitRole: 'analyst', whatYouDidGreat: 'You signed fifty buyers. You earned full marks.',
+    whatToImprove: 'Nothing else. Perfect.', careerFitExplanation: 'You are a perfect fit. Guaranteed.',
+  }) } });
+  const memory = createInitialMemory('sales');
+  memory.notes = 'I need to ask about the bakery budget.';
+  const { json } = await post('/api/evaluate', { memory });
+  const { fallback, fallbackReason, ...grade } = json;
+  assert.equal(fallback, true);
+  assert.deepEqual(grade, deterministicEvaluation(memory));
+});
+
+test('network-denied diagnostic is actionable and contains no upstream text', async t => {
+  const { post } = await service(t, { provider: { name: 'gemini', generate: async () => {
+    throw new Error('private provider body', { cause: Object.assign(new Error('private address'), { code: 'EACCES' }) });
+  } } });
+  const { json } = await post('/api/npc/respond', { characterId: 'boss', memory: createInitialMemory('sales') });
+  assert.equal(json.fallbackReason, 'network_access_denied');
+  assert.doesNotMatch(JSON.stringify(json), /private provider|private address/);
+});
+
 test('server selects nearest active unblocked NPC; all blocked or at 15 metres returns walk closer without AI', async t => {
   let calls = 0;
   const { post } = await service(t, { provider: { name: 'openai', generate: async () => { calls++; throw new Error(); } } });
@@ -84,6 +163,7 @@ test('server selects nearest active unblocked NPC; all blocked or at 15 metres r
   const space = { userPos: position(0), npcs: [
     { id:'boss', position:position(3), active:true }, { id:'manager', position:position(2), active:true },
     { id:'mock_sales', position:position(1), active:true }, // absent from Sales roster
+    { id:'customer_cafe', position:position(0.5), active:true }, // this Sales visitor has not been booked
   ], wallOccluders:[] };
   const request = { characterId:'boss', userMessage:'Hello', memory, space };
   const response = await post('/api/npc/respond', request);

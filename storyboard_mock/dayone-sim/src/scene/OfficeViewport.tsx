@@ -14,6 +14,7 @@ import type {
   ViewMode,
 } from '../types/simulation';
 import { getActiveCharacterList } from '../logic/simulationRules';
+import { pathToPlayer } from '../logic/colleagueVisit';
 import { selectConversationTarget, wallBlocks, WALK_CLOSER, type ConversationSpace } from '../logic/conversationRouting';
 import {
   HDMI_CABLE_REACH_M,
@@ -25,14 +26,20 @@ import {
 import type { HdmiStage, Objective } from '../logic/objectives';
 import {
   CHARACTER_APPEARANCES,
+  PERSONAL_SPACE_M,
+  attachCharacterModel,
+  attachPlayerModel,
   buildCharacterRig,
+  buildFirstPersonCarry,
   buildPlayerAvatarRig,
+  seatedPosition,
   updateCharacterRig,
   updatePlayerAvatarRig,
   type CharacterRig,
 } from './characterBuilder';
+import { CharacterModels, characterModelFor } from './characterModels';
 import { buildMissionProps } from './officeBuilder';
-import { buildWorkplace } from './workplace';
+import { PERSON_RADIUS_M, buildWorkplace, type ChairSeat } from './workplace';
 import { disposeObjectResources } from '../../../../background/src/world/dispose.js';
 import {
   drawPcMonitorScreen,
@@ -107,6 +114,10 @@ interface OfficeViewportProps {
 }
 
 const WALKABLE_PRESETS: CameraPreset[] = ['desk', 'visitor', 'meeting'];
+// The closed laptop's front edge is this far ahead of the body centre while it is carried.
+const CARRY_REACH_M = 0.46;
+// An NPC held up this long by the player looks for another way round.
+const REROUTE_AFTER_S = 0.9;
 
 function isVisible(object: THREE.Object3D | null): boolean {
   for (let node = object; node; node = node.parent) if (!node.visible) return false;
@@ -349,27 +360,35 @@ export function OfficeViewport({
     const activeIds = getActiveCharacterList(role);
     const rigs = new Map<SceneCharacterId, CharacterRig>();
     const lastLocations = new Map<SceneCharacterId, string>();
+    const visitDestinations = new Map<SceneCharacterId, { x: number; z: number }>();
     // NPCs sent away walk out through reception and only disappear once they get there.
     const exiting = new Set<SceneCharacterId>();
     const customerStandby = (id: SceneCharacterId) =>
       id === 'customer_handicraft' ? waypoints.bakeryStandby : waypoints.cafeStandby;
 
+    const { seats } = layout;
+    const standAt = (rig: CharacterRig, at: THREE.Vector3) => {
+      const spot = collision.nearestFree(at.x, at.z, PERSON_RADIUS_M);
+      rig.root.position.set(spot.x, 0, spot.z);
+    };
     for (const id of activeIds) {
       const rig = buildCharacterRig(id, office.contactShadowTex);
       const initial = directivesRef.current[id]?.location;
       if (id === 'boss') {
-        rig.root.position.copy(waypoints.bossOfficeSeat);
+        seatedPosition(seats.bossOffice, rig.root.position);
+        rig.root.rotation.y = seats.bossOffice.yaw;
+        rig.seat = seats.bossOffice;
         rig.isSeated = true;
       } else if (id === 'manager') {
-        rig.root.position.copy(waypoints.managerStandby);
+        standAt(rig, waypoints.managerStandby);
       } else if (id === 'mock_sales') {
-        rig.root.position.copy(waypoints.mockSalesStandby);
+        standAt(rig, waypoints.mockSalesStandby);
       } else if (initial === 'standby') {
-        const spot = collision.nearestFree(customerStandby(id).x, customerStandby(id).z, 0.22);
-        rig.root.position.set(spot.x, 0, spot.z);
+        standAt(rig, customerStandby(id));
       } else {
         rig.root.position.copy(waypoints.receptionDoor);
         rig.visibleInScene = false;
+        rig.opacity = rig.fadeTarget = 0;
       }
       rig.facingTarget.copy(waypoints.playerDeskHead);
       scene.add(rig.root);
@@ -389,7 +408,7 @@ export function OfficeViewport({
         id: rig.id as SceneCharacterId,
         position: { x: rig.root.position.x, y: rig.isSeated ? 1.15 : 1.5, z: rig.root.position.z },
         active: rig.visibleInScene,
-        hidden: directivesRef.current[rig.id as SceneCharacterId].location === 'hidden' || !isVisible(rig.root),
+        hidden: directivesRef.current[rig.id as SceneCharacterId].location === 'hidden' || rig.opacity <= 0 || !isVisible(rig.root),
       })),
       wallOccluders: occluders,
     });
@@ -425,14 +444,77 @@ export function OfficeViewport({
 
     let disposed = false;
     let furnished = false;
+
+    // Approved character models replace the procedural bodies only when every check passes.
+    const characterModels = new CharacterModels();
+    const modelStatus: Record<string, string> = {};
+    scene.userData.characterModels = modelStatus;
+    const wear = (who: 'player' | SceneCharacterId) => {
+      const id = characterModelFor(role, who);
+      if (!id) return null;
+      return characterModels.load(id, who === 'player' ? 'player' : 'npc').then(result => {
+        if (disposed) return;
+        if (!result.ok) {
+          modelStatus[who] = `procedural (${result.id}.glb: ${result.problems.join('; ')})`;
+          return;
+        }
+        if (who === 'player') attachPlayerModel(playerRig, result.instance);
+        else attachCharacterModel(rigs.get(who)!, result.instance);
+        modelStatus[who] = result.instance.id + '.glb';
+      });
+    };
+    void Promise.all((['player', ...activeIds] as const).map(wear)).then(() => {
+      if (!disposed && Object.keys(modelStatus).length) console.info('Character models', modelStatus);
+    });
+
+    // First-person view of the laptop on your forearms, drawn in its own pass after the office.
+    const fpScene = new THREE.Scene();
+    fpScene.environment = scene.environment;
+    fpScene.add(new THREE.HemisphereLight('#fff7e8', '#babbaa', 1.3));
+    const fpSun = new THREE.DirectionalLight('#fff2db', 1.6);
+    fpSun.position.set(-1, 3, 1);
+    fpScene.add(fpSun);
+    let fpCarry: ReturnType<typeof buildFirstPersonCarry> | null = null;
+
+    // Highest visible furniture surface below fromY at (x, z). Mission props, people and the
+    // floor shadows are not furniture.
+    const surfaceRay = new THREE.Raycaster();
+    surfaceRay.camera = camera;
+    const down = new THREE.Vector3(0, -1, 0);
+    const notFurniture = new Set<THREE.Object3D>([...office.missionRoots, playerRig.root, carriedLaptopMesh,
+      ...[...rigs.values()].map(rig => rig.root)]);
+    const surfaceAt = (x: number, z: number, fromY: number, also: THREE.Object3D[] = []) => {
+      surfaceRay.set(new THREE.Vector3(x, fromY, z), down);
+      surfaceRay.far = fromY + 0.05;
+      const targets = [...scene.children.filter(child => !notFurniture.has(child) && !(child as THREE.Sprite).isSprite
+        && !(child as THREE.InstancedMesh).isInstancedMesh), ...also];
+      const hit = surfaceRay.intersectObjects(targets, true).find(h => isVisible(h.object)
+        && ((h.object as THREE.Mesh).material as THREE.Material)?.visible !== false);
+      return hit ? hit.point.y : null;
+    };
+
     models.ready().then(missing => {
       if (disposed) return;
       furnished = true;
       // Stand just clear of the furniture footprints that loaded with the GLBs (no visible jump:
       // the player has not been able to move yet).
-      const free = collision.nearestFree(playerPos.x, playerPos.z, 0.25);
+      const free = collision.nearestFree(playerPos.x, playerPos.z, PERSON_RADIUS_M);
       playerPos.x = free.x;
       playerPos.z = free.z;
+      // Seats and props use the measured tops of the loaded chairs, desk and meeting table.
+      scene.updateMatrixWorld(true);
+      for (const seat of Object.values(seats) as ChairSeat[]) {
+        const height = surfaceAt(seat.x, seat.z, 0.95);
+        if (height !== null && height > 0.3 && height < 0.8) seat.height = height;
+      }
+      const settled = office.settleProps(surfaceAt);
+      scene.userData.officeNav = { collision, layout, seats, personRadius: PERSON_RADIUS_M, settled, surfaceAt };
+      const fpLaptop = carriedLaptopMesh.clone(true);
+      fpLaptop.visible = true;
+      fpCarry = buildFirstPersonCarry(fpLaptop);
+      fpCarry.root.visible = false;
+      fpScene.add(fpCarry.root);
+      scene.userData.firstPersonCarry = fpCarry.root;
       workplace.addContactShadows();
       if (missing.length) console.warn('Office models unavailable', missing);
       renderer.shadowMap.needsUpdate = true;
@@ -583,6 +665,51 @@ export function OfficeViewport({
     const targetLookPos = new THREE.Vector3();
     const playerHeadPos = new THREE.Vector3();
 
+    // Where each character is heading: a standing spot, or a chair (entered from its front).
+    type Goal = { dest: THREE.Vector3; seat: ChairSeat | null; visitPlayer?: boolean };
+    const goals = new Map<SceneCharacterId, Goal>();
+    const toVec = (p: number[]) => new THREE.Vector3(p[0], 0, p[1]);
+
+    // Collision-safe route for a person: stand up and step out of any chair first, walk the aisles
+    // (0.3 m clear of every collider), then step in front of the new chair and sit back into it.
+    // With avoidPlayer the player's spot counts as an obstacle, so people walk round you.
+    const routeTo = (rig: CharacterRig, goal: Goal, avoidPlayer = false) => {
+      const lead: THREE.Vector3[] = [];
+      let from = rig.root.position;
+      if (rig.isSeated && rig.seat) {
+        const chair = rig.seat as ChairSeat;
+        if (chair === goal.seat) return true;
+        lead.push(chair.front.clone(), chair.entry.clone());
+        from = chair.entry;
+      }
+      const target = goal.seat ? goal.seat.entry : goal.dest;
+      const blocker = avoidPlayer ? collision.addBox(playerPos.x - 0.45, playerPos.x + 0.45,
+        playerPos.z - 0.45, playerPos.z + 0.45, 'player') : null;
+      const start = collision.nearestFree(from.x, from.z, PERSON_RADIUS_M);
+      const end = collision.nearestFree(target.x, target.z, PERSON_RADIUS_M);
+      let route: number[][] | null;
+      if (goal.visitPlayer) {
+        route = pathToPlayer(collision, start, playerPos, goal.dest, occluders, PERSON_RADIUS_M);
+        if (route.length) goal.dest = toVec(route.at(-1)!);
+        else route = null;
+      } else {
+        route = Math.hypot(start.x - end.x, start.z - end.z) < 0.05 ? []
+          : collision.findPath(start.x, start.z, end.x, end.z, PERSON_RADIUS_M);
+      }
+      if (blocker) collision.remove(blocker);
+      if (!route) return false;
+      rig.waypoints = [...lead, toVec([start.x, start.z]), ...route.map(toVec)];
+      if (goal.seat) rig.waypoints.push(goal.seat.front.clone(), seatedPosition(goal.seat));
+      rig.seat = goal.seat;
+      return true;
+    };
+    const remaining = (rig: CharacterRig) => {
+      let total = 0;
+      let at = rig.root.position;
+      for (const next of rig.waypoints) { total += floorDistance(at, next); at = next; }
+      return total;
+    };
+
     const syncCharacterTargets = () => {
       if (!furnished) return;
       const dirs = directivesRef.current;
@@ -594,68 +721,79 @@ export function OfficeViewport({
         rig.isSpeaking = d.isSpeaking;
 
         const prevLoc = lastLocations.get(id);
-        if (prevLoc !== d.location) {
+        const visit = visitDestinations.get(id);
+        const movedDuringVisit = visit && (rig.waypoints.length > 0 || floorDistance(rig.root.position, visit) > 3)
+          && floorDistance(visit, playerPos) > 1.5;
+        if (prevLoc !== d.location || movedDuringVisit) {
           lastLocations.set(id, d.location);
+          visitDestinations.delete(id);
           if (d.location === 'hidden') {
-            const exit = waypoints.receptionDoor;
-            const start = collision.nearestFree(rig.root.position.x, rig.root.position.z, 0.22);
-            const end = collision.nearestFree(exit.x, exit.z, 0.22);
-            const route = prevLoc !== undefined && rig.visibleInScene
-              ? collision.findPath(start.x, start.z, end.x, end.z, 0.22) : null;
-            if (route) {
-              rig.waypoints = [new THREE.Vector3(start.x, 0, start.z), ...route.map(([x, z]) => new THREE.Vector3(x, 0, z))];
-              rig.isSeated = false;
+            const goal = { dest: waypoints.receptionDoor, seat: null };
+            goals.set(id, goal);
+            if (prevLoc !== undefined && rig.visibleInScene && routeTo(rig, goal)) {
               exiting.add(id);
             } else {
               // Initial placement (or nowhere to walk): out of sight from the start.
               rig.visibleInScene = false;
+              rig.opacity = rig.fadeTarget = 0;
               rig.waypoints = [];
             }
             return;
           }
           exiting.delete(id);
-          rig.visibleInScene = true;
+          if (!rig.visibleInScene) {
+            // Arrives through the reception door, fading in as they step through.
+            rig.visibleInScene = true;
+            rig.opacity = 0;
+          }
+          rig.fadeTarget = 1;
 
-          let target: THREE.Vector3;
-          let seated = false;
+          let goal: Goal;
           if (d.location === 'meeting') {
-            target = id === 'boss' ? waypoints.meetingBossSeat : waypoints.meetingManagerSeat;
-            seated = true;
+            goal = { dest: id === 'boss' ? waypoints.meetingBossSpot : waypoints.meetingManagerSpot, seat: null };
           } else if (id === 'boss') {
-            target = d.location === 'office' ? waypoints.bossOfficeSeat : waypoints.bossDeskVisit;
-            seated = d.location === 'office';
+            goal = d.location === 'office' ? { dest: waypoints.bossOfficeSeat, seat: seats.bossOffice }
+              : { dest: waypoints.bossDeskVisit, seat: null };
           } else if (id === 'manager') {
-            target = d.location === 'desk' ? waypoints.managerDeskVisit : waypoints.managerStandby;
+            goal = { dest: d.location === 'desk' ? waypoints.managerDeskVisit : waypoints.managerStandby, seat: null };
           } else if (id === 'mock_sales') {
-            target = d.location === 'standby' ? waypoints.mockSalesStandby : waypoints.bossDeskVisit;
+            goal = { dest: d.location === 'standby' ? waypoints.mockSalesStandby : waypoints.bossDeskVisit, seat: null };
           } else if (d.location === 'standby') {
-            target = customerStandby(id);
+            goal = { dest: customerStandby(id), seat: null };
+          } else if (d.location === 'visitor_chair' || d.location === 'desk') {
+            goal = { dest: waypoints.visitorChairSeat, seat: seats.visitor };
           } else {
-            seated = d.location === 'visitor_chair' || d.location === 'desk';
-            target = seated ? waypoints.visitorChairSeat : waypoints.receptionDoor;
+            goal = { dest: waypoints.receptionDoor, seat: null };
           }
+          if (d.location === 'desk' && (id === 'boss' || id === 'manager' || id === 'mock_sales')) {
+            goal.visitPlayer = true;
+            visitDestinations.set(id, { x: playerPos.x, z: playerPos.z });
+          }
+          goals.set(id, goal);
           rig.facingTarget.copy(d.location === 'meeting' ? waypoints.playerMeetingHead : waypoints.playerDeskHead);
-          const from = rig.root.position;
-          if (from.distanceToSquared(target) < 0.01) {
+          const here = !goal.visitPlayer && !goal.seat && floorDistance(rig.root.position, goal.dest) < 0.1;
+          if (here) rig.waypoints = [];
+          else if (!routeTo(rig, goal)) rig.waypoints = [];
+        }
+
+        // Held up by the player: arrive early when nearly there, otherwise walk round them.
+        if (rig.waypoints.length && rig.blockedFor > REROUTE_AFTER_S) {
+          const goal = goals.get(id);
+          if (goal && !goal.seat && !exiting.has(id) && floorDistance(rig.root.position, goal.dest) < 1.2) {
             rig.waypoints = [];
-          } else {
-            // Walk through the doors and aisles. Seats are deliberately inside chair footprints.
-            const start = collision.nearestFree(from.x, from.z, 0.22);
-            const end = collision.nearestFree(target.x, target.z, 0.22);
-            const route = collision.findPath(start.x, start.z, end.x, end.z, 0.22);
-            rig.waypoints = route ? [new THREE.Vector3(start.x, 0, start.z), ...route.map(([x, z]) => new THREE.Vector3(x, 0, z))] : [];
-            if (route && seated) rig.waypoints.push(target.clone());
+          } else if (goal) {
+            routeTo(rig, goal, true);
           }
+          // Wait a little before trying again either way.
+          rig.blockedFor = -1.2;
         }
         if (exiting.has(id)) {
-          if (rig.waypoints.length === 0) { exiting.delete(id); rig.visibleInScene = false; }
+          if (remaining(rig) < 1.0) rig.fadeTarget = 0;
+          if (rig.waypoints.length === 0) { exiting.delete(id); rig.visibleInScene = false; rig.opacity = rig.fadeTarget = 0; }
           return;
         }
         if (rig.waypoints.length === 0) {
-          rig.isSeated =
-            (id === 'boss' && (d.location === 'office' || d.location === 'meeting')) ||
-            (id === 'manager' && d.location === 'meeting') ||
-            ((id === 'customer_handicraft' || id === 'customer_cafe') && d.location === 'visitor_chair');
+          rig.isSeated = !!rig.seat && floorDistance(rig.root.position, seatedPosition(rig.seat)) < 0.05;
           // Standing NPCs turn to face a nearby player instead of the empty desk.
           if (!rig.isSeated && floorDistance(rig.root.position, playerPos) < 3.5) {
             rig.facingTarget.set(playerPos.x, 1.48, playerPos.z);
@@ -722,6 +860,22 @@ export function OfficeViewport({
       }
     };
 
+    // Within PERSONAL_SPACE_M of someone, only moves that step away are allowed.
+    const clearOfPeople = (x: number, z: number, fromX = playerPos.x, fromZ = playerPos.z) => {
+      for (const rig of rigs.values()) {
+        if (!rig.visibleInScene || rig.opacity < 0.5) continue;
+        const after = Math.hypot(x - rig.root.position.x, z - rig.root.position.z);
+        const before = Math.hypot(fromX - rig.root.position.x, fromZ - rig.root.position.z);
+        if (after < PERSONAL_SPACE_M - 0.06 && after < before) return false;
+      }
+      return true;
+    };
+    // The carried laptop's front edge, ahead of the body in the direction you face.
+    const laptopClear = (x: number, z: number) =>
+      collision.isFree(x - Math.sin(playerYaw) * CARRY_REACH_M, z - Math.cos(playerYaw) * CARRY_REACH_M, 0.06);
+    const playerCanStand = (x: number, z: number, fromX: number, fromZ: number, carrying: boolean) =>
+      clearOfPeople(x, z, fromX, fromZ) && (!carrying || laptopClear(x, z));
+
     const tick = () => {
       if (disposed) return;
       const now = performance.now();
@@ -738,6 +892,14 @@ export function OfficeViewport({
       // out on their own, and the camera never cuts or moves them.
       let isPlayerMoving = false;
       const canWalk = furnished && !controlsLockedRef.current && WALKABLE_PRESETS.includes(currentPreset);
+      const carrying = laptopStateRef.current === 'carrying' && !laptopPlacedRef.current;
+
+      // Turning on the spot with the laptop next to a wall or desk: step back until it is clear.
+      if (canWalk && carrying && !laptopClear(playerPos.x, playerPos.z)) {
+        const back = collision.move(playerPos.x, playerPos.z, Math.sin(playerYaw) * 1.6 * walkSeconds,
+          Math.cos(playerYaw) * 1.6 * walkSeconds, PERSON_RADIUS_M);
+        if (clearOfPeople(back.x, back.z)) { playerPos.x = back.x; playerPos.z = back.z; }
+      }
 
       if (canWalk) {
         if (keysDown.has('KeyQ')) playerYaw += dt * 1.9;
@@ -765,12 +927,23 @@ export function OfficeViewport({
           const nextX = playerPos.x + (forwardX * nf + rightX * ns) * speed * walkSeconds;
           const nextZ = playerPos.z + (forwardZ * nf + rightZ * ns) * speed * walkSeconds;
 
-          const resolved = collision.move(playerPos.x, playerPos.z, nextX - playerPos.x, nextZ - playerPos.z, 0.25);
-          playerPos.x = resolved.x;
-          playerPos.z = resolved.z;
+          // People are solid too, and a carried laptop must not poke into furniture or glass. Check in
+          // 10 cm steps: a slow frame can cover half a metre, and you still get right up to the edge.
+          const dx = nextX - playerPos.x, dz = nextZ - playerPos.z;
+          const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.1));
+          let x = playerPos.x, z = playerPos.z;
+          for (let i = 0; i < steps; i++) {
+            const step = collision.move(x, z, dx / steps, dz / steps, PERSON_RADIUS_M);
+            if (playerCanStand(step.x, step.z, x, z, carrying)) { x = step.x; z = step.z; }
+            else if (playerCanStand(step.x, z, x, z, carrying)) x = step.x;
+            else if (playerCanStand(x, step.z, x, z, carrying)) z = step.z;
+            else break;
+          }
+          playerPos.x = x;
+          playerPos.z = z;
 
           const room = layout.meetingBounds;
-          const inside = resolved.x >= room.minX && resolved.x <= room.maxX && resolved.z >= room.minZ && resolved.z <= room.maxZ;
+          const inside = x >= room.minX && x <= room.maxX && z >= room.minZ && z <= room.maxZ;
           if (inside && !wasInMeetingRoom) onWalkIntoMeetingRef.current();
           if (!inside && wasInMeetingRoom) onWalkOutOfMeetingRef.current();
           wasInMeetingRoom = inside;
@@ -915,7 +1088,29 @@ export function OfficeViewport({
       // No arrow when the target is not in the office right now (for example someone still walking in).
       if (guideArrowRef.current) guideArrowRef.current.style.visibility = anchor ? 'visible' : 'hidden';
 
-      renderer.render(scene, camera);
+      // First-person: your forearms and the laptop, drawn over the office after a depth clear.
+      const fpShown = !!fpCarry && inHands && currentViewMode === 'first' && WALKABLE_PRESETS.includes(currentPreset)
+        && !previewRef.current;
+      // The physical laptop on the hidden avatar's forearms stays in place but off camera meanwhile.
+      const worldLaptopLayer = fpShown ? 1 : 0;
+      if (carriedLaptopMesh.layers.mask !== 1 << worldLaptopLayer) {
+        carriedLaptopMesh.traverse(object => object.layers.set(worldLaptopLayer));
+      }
+      if (fpCarry) {
+        fpCarry.root.visible = fpShown;
+        fpCarry.root.position.copy(camera.position);
+        fpCarry.root.quaternion.copy(camera.quaternion);
+      }
+      if (fpShown) {
+        renderer.autoClear = false;
+        renderer.clear();
+        renderer.render(scene, camera);
+        renderer.clearDepth();
+        renderer.render(fpScene, camera);
+        renderer.autoClear = true;
+      } else {
+        renderer.render(scene, camera);
+      }
 
       if (isSoftwareGl) {
         afterDraw(tick);
@@ -940,6 +1135,9 @@ export function OfficeViewport({
       window.removeEventListener('resize', onResize);
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       boardRef.current = null;
+      characterModels.dispose();
+      fpCarry?.dispose();
+      disposeObjectResources(fpScene);
       models.dispose();
       office.dispose();
       disposeObjectResources(scene);

@@ -11,8 +11,34 @@ import {
 } from './interactionRules';
 import { selectConversationTarget, wallBlocks } from './conversationRouting';
 import type { WallOccluder } from './conversationRouting';
-import { wallOccluders } from '../scene/workplace';
+import { missionLayout, wallOccluders } from '../scene/workplace';
+import { pathToPlayer } from './colleagueVisit';
+import { CollisionWorld } from '../../../../background/src/world/collision.js';
 import { salesRoom, studioRoom } from '../../../../background/src/config/dayOneRooms.js';
+
+test('the studio meeting controls start at the front of the marked meeting carpet', () => {
+  const { meetingBounds } = missionLayout('analyst');
+  const carpet = studioRoom.floorZones.find(zone => zone.id === 'manager')!;
+  assert.equal(meetingBounds.maxZ, carpet.maxZ);
+});
+
+test('a colleague can approach an away-from-desk player through a doorway and walk back to the office', () => {
+  const floor = new CollisionWorld({ minX: -6, maxX: 6, minZ: -5, maxZ: 5 });
+  floor.addBox(-0.1, 0.1, -5, 2);
+  const wall: WallOccluder = { id: 'glass', kind: 'partition', min: { x: -0.1, y: 0, z: -5 }, max: { x: 0.1, y: 3, z: 2 } };
+  const office = { x: -4, z: -2 }, player = { x: 1, z: -2 }, desk = { x: -4, z: 4 };
+  const route = pathToPlayer(floor, office, player, desk, [wall], 0.3);
+  assert.ok(route.length > 2 && route.some(([, z]) => z > 2));
+  const [x, z] = route.at(-1)!;
+  assert.ok(floorDistance(player, { x, z }) <= 2.5 && x > 0.1);
+  const back = floor.findPath(x, z, office.x, office.z, 0.3);
+  assert.ok(back?.length);
+  const steps = [...route, ...back];
+  assert.deepEqual(steps.at(-1), [office.x, office.z]);
+  assert.ok(steps.every(([x,z], i) => !i || floor.canWalk(steps[i-1][0], steps[i-1][1], x, z, 0.3)));
+  floor.addBox(-0.1, 0.1, 2, 5);
+  assert.deepEqual(pathToPlayer(floor, office, player, desk, [wall], 0.3), []);
+});
 
 test('proximity gate is 2.2 m on the floor plane and ignores height', () => {
   assert.equal(INTERACTION_RANGE_M, 2.2);

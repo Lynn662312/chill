@@ -102,17 +102,36 @@ export class CollisionWorld {
     const [si, sj] = toI(sx, sz);
     const end = this.nearestFree(tx, tz, radius);
     const [ti, tj] = toI(end.x, end.z);
-    const g = new Float32Array(W * H).fill(Infinity), from = new Int32Array(W * H).fill(-1);
-    const open = [[0, si, sj]]; // tiny binary heap on f
+    const g = new Float64Array(W * H).fill(Infinity), from = new Int32Array(W * H).fill(-1);
+    const open = []; // tiny binary heap on f
     const push = (e) => { open.push(e); let i = open.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (open[p][0] <= e[0]) break; open[i] = open[p]; i = p; } open[i] = e; };
     const pop = () => { const top = open[0], last = open.pop(); if (open.length) { let i = 0; for (;;) { let l = 2 * i + 1, r = l + 1, m = i; if (l < open.length && open[l][0] < (m === i ? last[0] : open[m][0])) m = l; if (r < open.length && open[r][0] < (m === i ? last[0] : open[m][0])) m = r; if (m === i) break; open[i] = open[m]; i = m; } open[i] = last; } return top; };
-    g[sj * W + si] = 0;
     const hfn = (i, j) => Math.hypot(i - ti, j - tj);
-    let found = false, guard = 0;
-    while (open.length && guard++ < 40000) {
-      const [, i, j] = pop();
-      if (i === ti && j === tj) { found = true; break; }
+    // The route starts and ends at exact points, not cell centres: a clear spot beside a desk often
+    // lies in a cell whose centre is inside the desk margin. So start from every free cell nearby that
+    // the start point can walk straight to, and finish at any free cell nearby with a straight walk to
+    // the goal point.
+    const NEAR = 2;
+    for (let dj = -NEAR; dj <= NEAR; dj++) for (let di = -NEAR; di <= NEAR; di++) {
+      const i = si + di, j = sj + dj;
+      if (i < 0 || j < 0 || i >= W || j >= H || !ok(i, j) || !this.canWalk(sx, sz, cx(i), cz(j), radius)) continue;
+      const k = j * W + i, cost = Math.hypot(cx(i) - sx, cz(j) - sz) / cell;
+      if (cost < g[k]) { g[k] = cost; push([cost + hfn(i, j), i, j]); }
+    }
+    if (!open.length) { g[sj * W + si] = 0; push([0, si, sj]); } // boxed in: fall back to the start cell
+    const reachesGoal = new Map();
+    const atGoal = (i, j) => {
+      if (Math.abs(i - ti) > NEAR || Math.abs(j - tj) > NEAR) return false;
       const k = j * W + i;
+      if (!reachesGoal.has(k)) reachesGoal.set(k, this.canWalk(cx(i), cz(j), end.x, end.z, radius));
+      return reachesGoal.get(k);
+    };
+    let goal = -1, guard = 0;
+    while (open.length && guard++ < 40000) {
+      const [f, i, j] = pop();
+      const k = j * W + i;
+      if (f - hfn(i, j) > g[k] + 1e-4) continue; // stale heap entry: this cell was reached cheaper since
+      if (atGoal(i, j)) { goal = k; break; }
       for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) {
         if (!di && !dj) continue;
         const ni = i + di, nj = j + dj;
@@ -122,11 +141,11 @@ export class CollisionWorld {
         if (cost < g[nk]) { g[nk] = cost; from[nk] = k; push([cost + hfn(ni, nj), ni, nj]); }
       }
     }
-    if (!found) return null;
+    if (goal < 0) return null;
     const cells = [];
-    for (let k = tj * W + ti; k >= 0 && k !== sj * W + si; k = from[k]) cells.push([cx(k % W), cz(Math.floor(k / W))]);
+    for (let k = goal; k >= 0; k = from[k]) cells.push([cx(k % W), cz(Math.floor(k / W))]);
     cells.reverse();
-    cells[cells.length - 1] = [end.x, end.z];
+    cells.push([end.x, end.z]);
     // String-pull: keep only the points needed to stay clear of obstacles.
     const out = [];
     let ax = sx, az = sz, i = 0;
