@@ -6,4 +6,7 @@ ai/PLAN.md
 ai/.env
 ai/**/.env
 ai/.raw_models/
+__pycache__/
+*.pyc
+
 
