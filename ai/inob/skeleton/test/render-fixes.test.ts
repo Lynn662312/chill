@@ -84,6 +84,59 @@ describe("stage presentation helpers (pure parts)", () => {
   });
 });
 
+describe("GlbRenderer motion completion", () => {
+  class AnimatedGlb extends GlbRenderer {
+    readonly hips = new THREE.Bone();
+
+    init() {
+      const group = new THREE.Group();
+      this.hips.name = "Hips";
+      this.hips.position.y = 3; // Bind pose sits well above either animated pose.
+      group.add(this.hips);
+      const clips = [
+        new THREE.AnimationClip("Idle_Stand", 1, [
+          new THREE.NumberKeyframeTrack("Hips.position[y]", [0, 1], [1, 1]),
+        ]),
+        new THREE.AnimationClip("Wave_Greeting", 1, [
+          new THREE.NumberKeyframeTrack("Hips.position[y]", [0, 1], [1.2, 1.2]),
+        ]),
+      ];
+      const animatedManifest: Manifest = {
+        ...manifest,
+        actions: clips.map(({ name }) => ({ name, source: "clip", duration_ms: 1000 })),
+      };
+      this.manifest = animatedManifest;
+      this.setup(group, clips, animatedManifest);
+      this.update(0);
+    }
+  }
+
+  it("blends from the final gesture pose into idle without showing the bind pose", () => {
+    const renderer = new AnimatedGlb();
+    renderer.init();
+    renderer.play("Wave_Greeting");
+    renderer.update(0.8);
+    expect(renderer.hips.position.y).toBeCloseTo(1.2);
+    renderer.update(0.21);
+    expect(renderer.hips.position.y).toBeCloseTo(1.2);
+    renderer.update(0.05);
+    expect(renderer.hips.position.y).toBeCloseTo(1.15);
+    renderer.update(0.2);
+    expect(renderer.hips.position.y).toBeCloseTo(1);
+    renderer.dispose();
+  });
+
+  it("keeps an explicitly held motion on its final pose", () => {
+    const renderer = new AnimatedGlb();
+    renderer.init();
+    renderer.play("Wave_Greeting", { hold: true });
+    renderer.update(1.01);
+    renderer.update(0.5);
+    expect(renderer.hips.position.y).toBeCloseTo(1.2);
+    renderer.dispose();
+  });
+});
+
 describe("GlbRenderer detach tray", () => {
   it("lays every popped-out part out from the body bounds, not from parts already in the tray", async () => {
     const { r } = await setup();

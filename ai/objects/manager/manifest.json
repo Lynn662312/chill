@@ -7,12 +7,6 @@
       "source": "vrma"
     },
     {
-      "duration_ms": 2167,
-      "file": "animations/Cross_Arms.vrma",
-      "name": "Cross_Arms",
-      "source": "vrma"
-    },
-    {
       "duration_ms": 1833,
       "file": "animations/Facepalm_Sigh.vrma",
       "name": "Facepalm_Sigh",
@@ -109,9 +103,21 @@
       "source": "vrma"
     },
     {
+      "duration_ms": 1000,
+      "file": "animations/Walk_Carry_Laptop.vrma",
+      "name": "Walk_Carry_Laptop",
+      "source": "vrma"
+    },
+    {
       "duration_ms": 750,
       "file": "animations/Walk_Fast.vrma",
       "name": "Walk_Fast",
+      "source": "vrma"
+    },
+    {
+      "duration_ms": 750,
+      "file": "animations/Walk_Fast_Carry_Laptop.vrma",
+      "name": "Walk_Fast_Carry_Laptop",
       "source": "vrma"
     },
     {
@@ -261,27 +267,28 @@
   "scanner_version": "0.1.0",
   "sounds": [],
   "source_hashes": {
-    "animations/Carry_Laptop.vrma": "a7fddbe8b03be540259ce8678345659b5228438ed6111596ddf32631341319ee",
-    "animations/Cross_Arms.vrma": "5f41299f50a8652b309503d53dd62fcf56ed5caa7ff637084cbbbd5a9ba4bbe8",
-    "animations/Facepalm_Sigh.vrma": "0bb092d2d06482ccf1dd145b56649101fffaa8ae8321889a364b5d33d722dc09",
-    "animations/Fix_Clothes.vrma": "628cfde4ffdde1547a60be1b97d52c0a3928084fe76abea70666a8d14cde6148",
-    "animations/Hands_On_Hips.vrma": "d23fc4bf8aac5f5dc01e21b2bee95a7a831eda2b27386a41c5bbe64a40d96c86",
-    "animations/Idle_Sit.vrma": "db8c491d20db10316a8d12d20c1ec13b54157ba98c4b75b8a6d7c558c370d810",
-    "animations/Idle_Stand.vrma": "92553053baee723e51c3d902cd9b15e2a9a7c57241ee14c19dc02d519e63e219",
-    "animations/Look_Watch_Impatient.vrma": "ea264351905f73424f1fc2c940cfbd176fafaa5b651c4d69e0c470c1d256b731",
-    "animations/Nod_Agree.vrma": "884adb349bc99feda497b1e43f7a33e78925084dd44c3c8a86035cf77a1994a0",
-    "animations/Plug_HDMI.vrma": "a5bd4b41eb6d1f3f050774664f7880d8801fdb77e67f3e431cda7d2a6043bcfb",
-    "animations/Point_Both_Hands.vrma": "722dadc5e76d1731e49ffe02ea15618de0f092f7c18edd3ac95cff1b5d31b98a",
-    "animations/Point_Right.vrma": "c8a293ebff7b8bff1596d366bf66b411403cb1622295739305bc0d4e895c6bdb",
-    "animations/Scratch_Head.vrma": "745c60933183b4b31c833e859f5c3d4b4150981e4924f53fbf4db915bb58e922",
-    "animations/Shake_Head_No.vrma": "b63f23ab80d234b5b07f7c22eb2a73942d1ff7b37174c1096d989eb0a878313e",
-    "animations/Talk_Excited.vrma": "b8e7296cbd051ffdefafb63386ce1f287666d872d08ce831c5d5ce901e79c17b",
-    "animations/Talk_Gesture.vrma": "519a4c29598efca693a7c1c3c6324908cc54c0449bc1184094701d35a2c187f9",
-    "animations/Thumbs_Up_Praise.vrma": "22fccaa8a81a0e8143e1efa758f61ce71956a3e8200dbf8deb78320842b976cc",
-    "animations/Walk.vrma": "fc4c956852f64ba49ac73907f3d710d6ec70f053270f91375e48b8c6283d96f6",
-    "animations/Walk_Fast.vrma": "2ed74cbad77e380eccad7d6fab61fc16741df5c38873abe0faf5f9ad1eb85311",
-    "animations/Wave_Greeting.vrma": "9dba13a055db3bcccf6a8e581bc9783191b409396fe0c6b59daed1ec53f35420",
-    "model.vrm": "37c954fa7e80d62a277e2d15e12ef12436facc236389fabade7f79d9a77369ca"
+    "animations/Carry_Laptop.vrma": "b3c00c328a67b787b619b659b05850e19dd92859b0044091e7be77c8c012c07e",
+    "animations/Facepalm_Sigh.vrma": "47f601089ba0f0978b5a7ba80b1036a47db1540bfeb5188dc01751614e3db716",
+    "animations/Fix_Clothes.vrma": "0f2e0fd9d22552c6fa297c1c16c9b0eeccdd0a5f73bf6aa5357e783272780a44",
+    "animations/Hands_On_Hips.vrma": "3814a1d6eb9d160d1d8500169f94a4c03bd6002fba9aec8385760e905154ab17",
+    "animations/Idle_Sit.vrma": "0e1c55dd0e8cd9275a9d0c13b0abfbbd281a06bc0fc00c31c2809885bbf4868c",
+    "animations/Idle_Stand.vrma": "36c25e7dd760ab859310fe7038e16f87b1ea878f2a43ea47f6559a3a126a32e8",
+    "animations/Look_Watch_Impatient.vrma": "7cae0b166740c7303b054a58555cb7cc3e23f11339930a6fac7da023bc5a2d7f",
+    "animations/Nod_Agree.vrma": "bb04ad2974fbec770f0f2beb9972be60d88331ad0605170299f92ac71956a0d9",
+    "animations/Plug_HDMI.vrma": "d5f92dfa04fe277c40a9629d19afac7bb7980be86b9656b7b4aeb129b83af82b",
+    "animations/Point_Both_Hands.vrma": "2d0b351c30f751ebd0550fa01a3f6567e61dfedd495ad6acd116c987c69841c6",
+    "animations/Point_Right.vrma": "7d4104b8fbdd02644b2067395f35dc4f9ff2691ffd95803dbeb1c3000c1f22b8",
+    "animations/Scratch_Head.vrma": "4bfab4acc0fc4f491a502b1e33b445f3c2b1088aeadf68898155f49f0276ea18",
+    "animations/Shake_Head_No.vrma": "6bd5e2b1f4d6900a6d3e8808cc0eb876102871089f7301b82ad4ed6a670a2354",
+    "animations/Talk_Excited.vrma": "efe7c28aa88bf7164b50a1233d62475766821a88cd54efc9911fcfdfa650b091",
+    "animations/Talk_Gesture.vrma": "a6225f56d17b3f39ebfd32ffccc1633bb9a9869abd4259c66b8e1928fc7f0e33",
+    "animations/Thumbs_Up_Praise.vrma": "15f2d1c3d8299c2afec78c74d5fba1b946d366856a23ae3adac973889846565f",
+    "animations/Walk.vrma": "d4edc661aa074c2c19125160c72cb2d8385aeb2edf73d2c98fc0757a94614d56",
+    "animations/Walk_Carry_Laptop.vrma": "8eac7f415cfc52543ef3bc34c1ae30565325914d192465970bafc5ab0109ed30",
+    "animations/Walk_Fast.vrma": "be909bddd8051aa814c2d97a98f89cc9f851566fc45475cae19b7ad54fedc94b",
+    "animations/Walk_Fast_Carry_Laptop.vrma": "492e8d101753802a8b03d9ab51bc48187dc0ed8e26e226ef8be364e26dc3a994",
+    "animations/Wave_Greeting.vrma": "8e618914e59d1d5628627214a5f466d75a5f99dadeaca3955010321506df0bf9",
+    "model.vrm": "b5758c462e3bf13270a67aeb8dc35c166f9f9f06c9973022accd2acfa72b146c"
   },
   "warnings": []
 }

@@ -8,12 +8,14 @@ import type { RawProgressSnapshot } from "./types.ts";
 export function observeProgressImpressions(
   characterId: string,
   progress: RawProgressSnapshot,
+  onPhone = false,
 ): string[] {
   const impressions: string[] = [];
   const waitSec = progress.visitorWaitSecondsByCharacter?.[characterId] ?? 0;
 
   // Walk-in / phone customers do NOT spy on internal office metrics!
   if (characterId === "customer-bakery") {
+    if (onPhone) return impressions;
     if (waitSec >= 18) {
       impressions.push("You have been sitting in the visitor chair waiting for quite a while and feel mildly ignored.");
     } else if (progress.walkInsBooked.bakery) {
@@ -23,6 +25,7 @@ export function observeProgressImpressions(
   }
 
   if (characterId === "customer-cafe") {
+    if (onPhone) return impressions;
     if (waitSec >= 16) {
       impressions.push("You have been waiting impatiently at their desk while your cafe Wi-Fi is still broken.");
     } else if (progress.walkInsBooked.cafe) {
@@ -41,8 +44,6 @@ export function observeProgressImpressions(
   if (characterId === "agency") {
     if (progress.agencyDirectoryUnlocked) {
       impressions.push("You already sent them the second batch of fresh phone numbers earlier.");
-    } else if (progress.leadsRejected > 0) {
-      impressions.push("They sound slightly beaten up from cold-calling their first batch of tough local shops.");
     }
     return impressions;
   }
@@ -55,7 +56,7 @@ export function observeProgressImpressions(
     if (progress.leadsCalled === 0) {
       impressions.push("Glancing over, they look like they haven't even picked up the desk phone to start calling yet.");
     } else if (progress.leadsCalled <= 6 && progress.leadsRejected >= 2 && !progress.agencyDirectoryUnlocked) {
-      impressions.push("You noticed from afar they only dialed a tiny handful of numbers so far and kept getting rejected.");
+      impressions.push("You noticed they have not been on the desk phone much yet. Ask how the calls are going.");
     } else if (!progress.agencyDirectoryUnlocked && progress.leadsCalled > 6) {
       impressions.push("They have been slogging through the rough initial phone list and haven't asked Apex Agency for fresh leads yet.");
     } else if (progress.agencyDirectoryUnlocked && !progress.walkInsBooked.bakery && !progress.walkInsBooked.cafe && !progress.furnitureDealHeard) {
@@ -72,14 +73,14 @@ export function observeProgressImpressions(
     if (!progress.pcUnlockedDesk && !progress.clientRequestsRead) {
       impressions.push("Glancing over, their work laptop looks completely untouched and dark.");
     } else if (!progress.clientRequestsRead) {
-      impressions.push("They opened their laptop, though it doesn't look like they read through the client requests file properly yet.");
+      impressions.push("Their laptop is open. Ask whether they have gone through the client requests yet.");
     } else {
       impressions.push("They seem to have opened up the client stories and started sizing up what the shops want.");
     }
   }
 
   if (progress.notesCharCount < 15 && progress.elapsedSeconds > 120) {
-    impressions.push("Their desk/notes look pretty bare—doesn't seem like they wrote much down yet.");
+    impressions.push("You have barely seen them typing. Remind them to jot down some notes.");
   } else if (progress.notesCharCount >= 60) {
     impressions.push("They appear to have been busy jotting down proper notes on their laptop.");
   }

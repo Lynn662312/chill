@@ -1,116 +1,96 @@
-import { loadAiEnv } from "./llmRouter.ts";
-import { loadAllPersonas, TWO_STEP_REJECTORS } from "./personas.ts";
+import type { AiRuntimeEnv } from "./llmRouter.ts";
+import { ProviderError } from "./llmRouter.ts";
 
-/**
- * Small LRU cache matching @inob/tools/tts ClipCache behavior so repeated ElevenLabs
- * phrases (including the 19 hardcoded 2-step rejections) never re-spend Free-tier credits.
- */
-export class ServerClipCache {
-  private map = new Map<string, { bytes: Uint8Array; contentType: string }>();
-  private readonly max: number;
+export interface Voice {
+  id: string;
+  model: string;
+  speed: number;
+}
 
-  constructor(max = 120) {
-    this.max = max;
-  }
+interface Clip {
+  bytes: Uint8Array;
+  contentType: string;
+}
 
-  get(key: string): { bytes: Uint8Array; contentType: string } | undefined {
-    const v = this.map.get(key);
-    if (!v) return undefined;
-    this.map.delete(key);
-    this.map.set(key, v);
-    return { bytes: new Uint8Array(v.bytes), contentType: v.contentType };
-  }
-
-  set(key: string, val: { bytes: Uint8Array; contentType: string }): void {
-    this.map.delete(key);
-    this.map.set(key, { bytes: new Uint8Array(val.bytes), contentType: val.contentType });
-    while (this.map.size > this.max) {
-      const oldest = this.map.keys().next().value;
-      if (oldest === undefined) break;
-      this.map.delete(oldest);
-    }
-  }
-
-  get size(): number {
-    return this.map.size;
-  }
+interface ClipCache {
+  get(key: string): ArrayBuffer | undefined;
+  set(key: string, clip: ArrayBuffer): void;
+  readonly size: number;
 }
 
 export class ElevenLabsTtsBridge {
-  private cache = new ServerClipCache(120);
-  private personas = loadAllPersonas();
+  private cache: ClipCache;
+  private env: AiRuntimeEnv;
+  private fetch: typeof globalThis.fetch;
+  private pending = new Map<string, Promise<ArrayBuffer>>();
   private hits = 0;
-  private misses = 0;
+  private requests = 0;
+
+  constructor(
+    cache: ClipCache,
+    env: AiRuntimeEnv,
+    fetch: typeof globalThis.fetch,
+  ) {
+    this.cache = cache;
+    this.env = env;
+    this.fetch = fetch;
+  }
 
   getStats() {
-    return { cachedClips: this.cache.size, hits: this.hits, misses: this.misses };
+    return { cachedClips: this.cache.size, hits: this.hits, upstreamRequests: this.requests };
   }
 
-  /**
-   * Synthesize speech for any of the 15 personas using their unique ElevenLabs pre-made voice_id,
-   * speed setting, and server-side ClipCache (never consuming custom voice slots).
-   */
-  async synthesizeForCharacter(params: {
-    characterId: string;
-    text: string;
-    voiceIdOverride?: string;
-    speedOverride?: number;
-  }): Promise<{ bytes: Uint8Array; contentType: string; cached: boolean; voiceId: string }> {
-    const meta = this.personas.get(params.characterId);
-    const voiceId = params.voiceIdOverride ?? meta?.voiceId ?? "EXAVITQu4vr4xnSDxMaL";
-    const modelId = meta?.voiceModel ?? "eleven_flash_v2_5";
-    const speed = params.speedOverride ?? meta?.voiceSpeed ?? 1.0;
-    const cleanText = params.text.trim();
-    const cacheKey = `${voiceId}|${modelId}|${speed.toFixed(2)}|${cleanText}`;
-
-    const hit = this.cache.get(cacheKey);
-    if (hit) {
-      this.hits += 1;
-      return { ...hit, cached: true, voiceId };
+  async synthesize(voice: Voice, text: string): Promise<Clip> {
+    const cacheKey = JSON.stringify([voice.id, voice.model, voice.speed, text]);
+    let audio = this.cache.get(cacheKey);
+    if (audio) this.hits++;
+    else {
+      let underway = this.pending.get(cacheKey);
+      if (underway) this.hits++;
+      else {
+        if (this.pending.size >= 8) throw new ProviderError(429, "Voice service is busy.");
+        underway = this.request(voice, text).then((bytes) => {
+          this.cache.set(cacheKey, bytes);
+          return bytes;
+        }).finally(() => this.pending.delete(cacheKey));
+        this.pending.set(cacheKey, underway);
+      }
+      audio = await underway;
     }
+    return { bytes: new Uint8Array(audio.slice(0)), contentType: "audio/mpeg" };
+  }
 
-    const env = loadAiEnv();
-    if (!env.ELEVENLABS_API_KEY) {
-      throw new Error("ELEVENLABS_API_KEY is missing in ai/.env");
-    }
-
-    const res = await fetch(
-      `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=mp3_44100_128`,
-      {
-        method: "POST",
-        headers: {
-          "xi-api-key": env.ELEVENLABS_API_KEY,
-          "Content-Type": "application/json",
-          Accept: "audio/mpeg",
+  private async request(voice: Voice, text: string) {
+    if (!this.env.ELEVENLABS_API_KEY) throw new ProviderError(503, "ElevenLabs is unavailable. Use browser speech.");
+    this.requests++;
+    try {
+      const result = await this.fetch(
+        `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voice.id)}?output_format=mp3_44100_128`,
+        {
+          method: "POST",
+          redirect: "error",
+          headers: { "xi-api-key": this.env.ELEVENLABS_API_KEY, "Content-Type": "application/json", Accept: "audio/mpeg" },
+          body: JSON.stringify({
+            text,
+            model_id: voice.model,
+            voice_settings: { stability: 0.5, similarity_boost: 0.75, speed: voice.speed },
+          }),
+          signal: AbortSignal.timeout(12_000),
         },
-        body: JSON.stringify({
-          text: cleanText,
-          model_id: modelId,
-          voice_settings: { stability: 0.5, similarity_boost: 0.75, speed },
-        }),
-      },
-    );
-
-    if (!res.ok) {
-      const msg = (await res.text().catch(() => "")).slice(0, 200);
-      throw new Error(`ElevenLabs TTS HTTP ${res.status}: ${msg}`);
+      );
+      if (!result.ok || !result.headers.get("content-type")?.startsWith("audio/mpeg")) {
+        await result.body?.cancel();
+        throw new ProviderError(result.status === 429 ? 429 : 502, "ElevenLabs could not synthesize speech.");
+      }
+      const bytes = await result.arrayBuffer();
+      const header = new Uint8Array(bytes, 0, Math.min(4, bytes.byteLength));
+      const tagged = bytes.byteLength >= 10 && header[0] === 0x49 && header[1] === 0x44 && header[2] === 0x33;
+      const frame = header.length === 4 && header[0] === 0xff && (header[1]! & 0xe0) === 0xe0;
+      if ((!tagged && !frame) || bytes.byteLength > 2_000_000) throw new ProviderError(502, "Invalid ElevenLabs audio.");
+      return bytes;
+    } catch (error) {
+      if (error instanceof ProviderError) throw error;
+      throw new ProviderError(502, "ElevenLabs is unavailable. Use browser speech.");
     }
-
-    const bytes = new Uint8Array(await res.arrayBuffer());
-    const contentType = res.headers.get("content-type")?.split(";")[0] ?? "audio/mpeg";
-    this.misses += 1;
-    this.cache.set(cacheKey, { bytes, contentType });
-    return { bytes, contentType, cached: false, voiceId };
-  }
-
-  /** Helper returning the exact voice_id + line for any 2-step hardcoded rejector lead. */
-  getRejectorVoiceMeta(leadIndex: number, step: 1 | 2) {
-    const item = TWO_STEP_REJECTORS.find((r) => r.leadIndex === leadIndex);
-    if (!item) return null;
-    return {
-      personaId: item.personaId,
-      voiceId: item.voiceId,
-      text: step === 1 ? item.turn1Hook : item.turn2Rejection,
-    };
   }
 }

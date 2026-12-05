@@ -3,3 +3,4 @@
 2. /ai is all about the characters, the brain, the 
 3. /storyboard_mock is the mock app, with all the contents required to be built
 4. /background is the actual office environment for our app.
+5. /storyboard_mock/dayone-sim is the initial app. The UI, the functions, the realisticness are still minimal.

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Point } from './officeCollision';
 import type { NpcAction, NpcEmotion, SceneCharacterId } from '../types/simulation';
 
 export interface CharacterAppearance {
@@ -476,11 +477,12 @@ export function updateCharacterRig(
   rig: CharacterRig,
   dt: number,
   elapsed: number,
-  playerHeadPos: THREE.Vector3
-): void {
+  playerHeadPos: THREE.Vector3,
+  move: (from: Point, target: Point) => Point
+): boolean {
   if (!rig.visibleInScene) {
     rig.root.visible = false;
-    return;
+    return false;
   }
   rig.root.visible = true;
 
@@ -494,21 +496,23 @@ export function updateCharacterRig(
     _deltaVec.y = 0;
     const dist = _deltaVec.length();
 
-    if (dist > 0.08) {
-      isWalking = true;
+    if (dist > 0.00001) {
       rig.isSeated = false;
       const moveSpeed = rig.id === 'customer_cafe' ? 1.85 : 1.38;
       const step = Math.min(dist, moveSpeed * dt);
       _deltaVec.normalize();
-      rig.root.position.x += _deltaVec.x * step;
-      rig.root.position.z += _deltaVec.z * step;
-
-      const desiredYaw = Math.atan2(_deltaVec.x, _deltaVec.z);
-      rig.root.rotation.y = lerpAngle(rig.root.rotation.y, desiredYaw, damp);
-      rig.walkPhase += dt * (rig.id === 'customer_cafe' ? 9.5 : 7.2);
+      const target = { x: rig.root.position.x + _deltaVec.x * step, z: rig.root.position.z + _deltaVec.z * step };
+      const next = move(rig.root.position, target);
+      isWalking = Math.hypot(next.x - rig.root.position.x, next.z - rig.root.position.z) > 0.00001;
+      rig.root.position.x = next.x;
+      rig.root.position.z = next.z;
+      if (isWalking) {
+        const desiredYaw = Math.atan2(_deltaVec.x, _deltaVec.z);
+        rig.root.rotation.y = lerpAngle(rig.root.rotation.y, desiredYaw, damp);
+        rig.walkPhase += dt * (rig.id === 'customer_cafe' ? 9.5 : 7.2);
+      }
+      if (Math.hypot(nextWp.x - next.x, nextWp.z - next.z) < 0.00001) rig.waypoints.shift();
     } else {
-      rig.root.position.x = nextWp.x;
-      rig.root.position.z = nextWp.z;
       rig.waypoints.shift();
     }
   } else {
@@ -562,15 +566,7 @@ export function updateCharacterRig(
 
   // Arm gestures when stationary
   if (!isWalking) {
-    if (rig.action === 'cross_arms' || rig.emotion === 'skeptical' || rig.emotion === 'impatient') {
-      rig.leftShoulder.rotation.x = THREE.MathUtils.lerp(rig.leftShoulder.rotation.x, -0.58, damp);
-      rig.leftShoulder.rotation.z = THREE.MathUtils.lerp(rig.leftShoulder.rotation.z, 0.35, damp);
-      rig.leftElbow.rotation.x = THREE.MathUtils.lerp(rig.leftElbow.rotation.x, -1.25, damp);
-
-      rig.rightShoulder.rotation.x = THREE.MathUtils.lerp(rig.rightShoulder.rotation.x, -0.58, damp);
-      rig.rightShoulder.rotation.z = THREE.MathUtils.lerp(rig.rightShoulder.rotation.z, -0.35, damp);
-      rig.rightElbow.rotation.x = THREE.MathUtils.lerp(rig.rightElbow.rotation.x, -1.25, damp);
-    } else if (rig.isSpeaking || rig.action === 'gesture_explain') {
+    if (rig.isSpeaking || rig.action === 'gesture_explain') {
       const waveA = Math.sin(elapsed * 4.2) * 0.16;
       const waveB = Math.cos(elapsed * 3.4) * 0.14;
       rig.leftShoulder.rotation.x = THREE.MathUtils.lerp(rig.leftShoulder.rotation.x, -0.45 + waveA, damp);
@@ -623,6 +619,7 @@ export function updateCharacterRig(
   // Speaking jaw animation
   const jawScaleY = rig.isSpeaking ? 0.8 + Math.abs(Math.sin(elapsed * 16.5)) * 1.65 : 0.65;
   rig.jaw.scale.y = THREE.MathUtils.lerp(rig.jaw.scale.y, jawScaleY, 0.35);
+  return isWalking;
 }
 
 function normalizeAngle(a: number): number {
@@ -701,7 +698,7 @@ export function updatePlayerAvatarRig(
   elapsed: number
 ): void {
   const damp = 1 - Math.exp(-10 * dt);
-  rig.root.position.set(pos.x, 0, pos.z);
+  rig.root.position.copy(pos);
   rig.root.rotation.y = lerpAngle(rig.root.rotation.y, facingYaw + Math.PI, damp);
 
   if (isMoving) {

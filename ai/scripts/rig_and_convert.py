@@ -12,11 +12,9 @@ if str(SCRIPTS_DIR) not in sys.path:
 from char_anatomy import (
     AI_ROOT,
     RAW_DIR,
-    OBJECTS_DIR,
-    CHAR_GLB_DIR,
-    CHAR_VRM_DIR,
     CHARACTERS,
     clear_scene,
+    correct_upper_body_posture,
     load_weld_and_decimate,
     measure_landmarks,
     build_armature,
@@ -24,13 +22,10 @@ from char_anatomy import (
     create_facial_shapekeys,
     bind_vrm1_extension,
 )
-from char_motions import MOTION_NAMES, build_all_20_motions
-
-PREV_DIR = Path(r"C:\Users\User\.gemini\antigravity\brain\36c77eb9-4bba-4242-9268-840f27058579\scratch\char_previews")
-
+from char_motions import MOTION_NAMES, build_motions
 
 def export_vrm_and_vrmas(arm_obj, actions: list, vrm_path: Path, anim_dir: Path):
-    """Export rigged VRM 1.0 avatar and 20 .vrma animation files."""
+    """Export a rigged VRM 1.0 avatar and its VRMA clips."""
     vrm_path.parent.mkdir(parents=True, exist_ok=True)
     anim_dir.mkdir(parents=True, exist_ok=True)
 
@@ -43,7 +38,7 @@ def export_vrm_and_vrmas(arm_obj, actions: list, vrm_path: Path, anim_dir: Path)
         arm_obj.animation_data.action = None
     bpy.context.view_layer.update()
 
-    bpy.ops.export_scene.vrm(
+    result = bpy.ops.export_scene.vrm(
         filepath=str(vrm_path),
         ignore_warning=True,
         armature_object_name=arm_obj.name,
@@ -51,6 +46,8 @@ def export_vrm_and_vrmas(arm_obj, actions: list, vrm_path: Path, anim_dir: Path)
         export_try_sparse_sk=True,
         export_gltf_animations=False,
     )
+    if result != {"FINISHED"}:
+        raise RuntimeError(f"VRM export failed: {vrm_path}")
 
     # Export each motion as .vrma
     for act, f0, f1 in actions:
@@ -60,35 +57,32 @@ def export_vrm_and_vrmas(arm_obj, actions: list, vrm_path: Path, anim_dir: Path)
         bpy.context.scene.frame_set(f0)
         bpy.context.view_layer.update()
         out_vrma = anim_dir / f"{act.name}.vrma"
-        bpy.ops.export_scene.vrma(
+        result = bpy.ops.export_scene.vrma(
             filepath=str(out_vrma),
             armature_object_name=arm_obj.name,
         )
+        if result != {"FINISHED"}:
+            raise RuntimeError(f"VRMA export failed: {out_vrma}")
 
 
-def export_animated_glb(arm_obj, mesh_obj, actions: list, glb_paths: list[Path]):
-    """Export browser-ready GLB containing skeleton + skin + morph targets + all 20 actions."""
-    scene = bpy.context.scene
+def export_animated_glb(arm_obj, meshes: list, actions: list, glb_paths: list[Path]):
+    """Export a browser-ready GLB with the rig, expressions, and motion library."""
     bpy.ops.object.select_all(action="DESELECT")
     arm_obj.select_set(True)
-    mesh_obj.select_set(True)
+    for mesh in meshes:
+        mesh.select_set(True)
     bpy.context.view_layer.objects.active = arm_obj
 
-    # Push all 20 actions cleanly as NLA tracks or export ACTIONS mode
     for pb in arm_obj.pose.bones:
+        pb.rotation_mode = "QUATERNION"
         pb.rotation_quaternion = (1.0, 0.0, 0.0, 0.0)
         pb.location = (0.0, 0.0, 0.0)
 
-    # Set first action active; Blender's ACTIONS mode exports every Action compatible with Armature
-    if arm_obj.animation_data and actions:
-        arm_obj.animation_data.action = actions[0][0]
-        # Stash all actions as NLA strips muted on NLA? No, ACTIONS mode exports all Actions that have fake_user/data; ensure fake_user=True on all 20
-        for act, _, _ in actions:
-            act.use_fake_user = True
+    arm_obj.animation_data.action = actions[0]
 
     for gp in glb_paths:
         gp.parent.mkdir(parents=True, exist_ok=True)
-        bpy.ops.export_scene.gltf(
+        result = bpy.ops.export_scene.gltf(
             filepath=str(gp),
             export_format="GLB",
             use_selection=True,
@@ -96,7 +90,7 @@ def export_animated_glb(arm_obj, mesh_obj, actions: list, glb_paths: list[Path])
             export_yup=True,
             export_animations=True,
             export_animation_mode="ACTIONS",
-            export_frame_range=True,
+            export_frame_range=False,
             export_force_sampling=True,
             export_optimize_animation_size=True,
             export_reset_pose_bones=True,
@@ -109,11 +103,13 @@ def export_animated_glb(arm_obj, mesh_obj, actions: list, glb_paths: list[Path])
             export_image_format="WEBP",
             export_image_quality=82,
         )
+        if result != {"FINISHED"}:
+            raise RuntimeError(f"GLB export failed: {gp}")
 
 
-def render_pose_previews(cid: str, arm_obj, mesh_obj, actions: list, lm: dict):
+def render_pose_previews(cid: str, arm_obj, mesh_obj, actions: list, lm: dict, previews: Path):
     """Render visual verification frames across key poses + mouth-open closeup."""
-    PREV_DIR.mkdir(parents=True, exist_ok=True)
+    previews.mkdir(parents=True, exist_ok=True)
     scene = bpy.context.scene
     scene.render.engine = "BLENDER_EEVEE"
     scene.render.resolution_x = 560
@@ -156,7 +152,6 @@ def render_pose_previews(cid: str, arm_obj, mesh_obj, actions: list, lm: dict):
         ("Point_Both_Hands", 12, (0.75, -2.35, 1.08), (0.0, -0.10, 0.98), 52),
         ("Fix_Clothes", 12, (0.50, -2.10, 1.15), (0.0, 0.0, 1.05), 55),
         ("Scratch_Head", 19, (0.55, -2.10, 1.18), (0.0, 0.0, 1.10), 55),
-        ("Cross_Arms", 20, (0.45, -2.20, 1.12), (0.0, 0.0, 1.02), 54),
         ("Carry_Laptop", 16, (0.85, -2.30, 1.02), (0.0, -0.08, 0.92), 52),
         ("Plug_HDMI", 24, (1.15, -2.20, 1.02), (0.0, -0.15, 0.85), 50),
     ]
@@ -167,7 +162,7 @@ def render_pose_previews(cid: str, arm_obj, mesh_obj, actions: list, lm: dict):
         scene.frame_set(fr)
         bpy.context.view_layer.update()
         aim_cam(loc, tgt, lens)
-        scene.render.filepath = str(PREV_DIR / f"{cid}__{mname}.png")
+        scene.render.filepath = str(previews / f"{cid}__{mname}.png")
         bpy.ops.render.render(write_still=True)
 
     # Mouth open closeup verification
@@ -179,45 +174,50 @@ def render_pose_previews(cid: str, arm_obj, mesh_obj, actions: list, lm: dict):
     aim_cam((0.12, -0.52, lm["nose"].z + 0.01), (0.0, lm["nose"].y, lm["mouth_z"] + 0.015), 75)
     scene.render.resolution_x = 512
     scene.render.resolution_y = 512
-    scene.render.filepath = str(PREV_DIR / f"{cid}__mouth_aa.png")
+    scene.render.filepath = str(previews / f"{cid}__mouth_aa.png")
     bpy.ops.render.render(write_still=True)
     if mesh_obj.data.shape_keys and "aa" in mesh_obj.data.shape_keys.key_blocks:
         mesh_obj.data.shape_keys.key_blocks["aa"].value = 0.0
 
 
-def verify_vrm_roundtrip(vrm_path: Path, sample_vrma_path: Path, cid: str) -> dict:
-    """Verify VRM 1.0 and VRMA round-trip import in Blender without warnings/errors."""
+def import_roundtrip(vrm_path: Path, animation_dir: Path):
+    """Restore the avatar and the named humanoid clips from the exported VRM files."""
     clear_scene()
-    bpy.ops.import_scene.vrm(
+    result = bpy.ops.import_scene.vrm(
         filepath=str(vrm_path),
         extract_textures_into_folder=False,
         set_shading_type_to_material_on_import=False,
     )
     arms = [o for o in bpy.context.scene.objects if o.type == "ARMATURE"]
     meshes = [o for o in bpy.context.scene.objects if o.type == "MESH"]
-    assert arms and meshes, f"VRM reimport missing rig or mesh for {cid}"
+    if result != {"FINISHED"} or len(arms) != 1 or not meshes:
+        raise RuntimeError(f"VRM reimport missing rig or mesh: {vrm_path}")
     rig = arms[0]
-    m = meshes[0]
-    sk_names = [kb.name for kb in m.data.shape_keys.key_blocks] if m.data.shape_keys else []
-    bone_count = len(rig.data.bones)
-    vrma_ok = False
-    if sample_vrma_path.exists():
-        bpy.ops.import_scene.vrma(filepath=str(sample_vrma_path), armature_object_name=rig.name)
-        vrma_ok = bool(rig.animation_data and rig.animation_data.action)
-    return {
-        "bones": bone_count,
-        "tris": len(m.data.polygons),
-        "shape_keys": sk_names,
-        "vrma_roundtrip": vrma_ok,
-    }
+    actions = []
+    for name in MOTION_NAMES:
+        clip_path = animation_dir / f"{name}.vrma"
+        result = bpy.ops.import_scene.vrma(filepath=str(clip_path), armature_object_name=rig.name)
+        action = rig.animation_data.action if rig.animation_data else None
+        if result != {"FINISHED"} or not action:
+            raise RuntimeError(f"VRMA reimport did not create an action: {clip_path}")
+        action.name = name
+        action.use_fake_user = True
+        actions.append(action)
+    # The clips contain humanoid motion. Mouth shapes remain available for runtime lip-sync.
+    rig.data.animation_data_clear()
+    for action in list(bpy.data.actions):
+        if action not in actions:
+            bpy.data.actions.remove(action, do_unlink=True)
+    return rig, meshes, actions
 
 
-def process_character(spec: dict, render_previews: bool = False):
+def process_character(spec: dict, output_root: Path, render_previews: bool = False):
     cid = spec["id"]
     raw_path = RAW_DIR / spec["raw_file"]
     print(f"\n=== Processing {cid} ({raw_path.name}, H={spec['height']}m) ===", flush=True)
 
     mesh_obj = load_weld_and_decimate(raw_path, cid, spec["height"], target_tris=15800, tex_max=spec["tex_max"])
+    posture_pitch = correct_upper_body_posture(mesh_obj, spec["height"], cid)
     lm = measure_landmarks(mesh_obj, spec["height"])
     arm_obj = build_armature(lm, f"{cid}_Rig")
     solve_skin_weights(mesh_obj, arm_obj, lm)
@@ -229,28 +229,25 @@ def process_character(spec: dict, render_previews: bool = False):
 
     create_facial_shapekeys(mesh_obj, lm)
     bind_vrm1_extension(arm_obj, mesh_obj, spec["display_name"])
-    actions = build_all_20_motions(arm_obj, lm)
+    actions = build_motions(arm_obj, mesh_obj, lm, posture_pitch)
 
-    vrm_obj_path = OBJECTS_DIR / spec["object_id"] / "model.vrm"
-    vrma_dir = OBJECTS_DIR / spec["object_id"] / "animations"
-    vrm_char_copy = CHAR_VRM_DIR / f"{cid}.vrm"
+    vrm_obj_path = output_root / "objects" / spec["object_id"] / "model.vrm"
+    vrma_dir = vrm_obj_path.parent / "animations"
+    vrm_char_copy = output_root / "characters" / "vrm" / f"{cid}.vrm"
     export_vrm_and_vrmas(arm_obj, actions, vrm_obj_path, vrma_dir)
     vrm_char_copy.parent.mkdir(parents=True, exist_ok=True)
     vrm_char_copy.write_bytes(vrm_obj_path.read_bytes())
 
-    glb_paths = [
-        CHAR_GLB_DIR / f"{cid}.glb",
-        AI_ROOT / spec["glb_out"],
-    ]
-    export_animated_glb(arm_obj, mesh_obj, actions, glb_paths)
-
     if render_previews:
-        render_pose_previews(cid, arm_obj, mesh_obj, actions, lm)
+        render_pose_previews(cid, arm_obj, mesh_obj, actions, lm, output_root / ".previews")
 
-    rt = verify_vrm_roundtrip(vrm_obj_path, vrma_dir / "Point_Both_Hands.vrma", cid)
+    rig, meshes, imported = import_roundtrip(vrm_obj_path, vrma_dir)
+    glb = output_root / "characters" / "glb" / f"{cid}.glb"
+    export_animated_glb(rig, meshes, imported, [glb])
+    (output_root / spec["glb_out"]).write_bytes(glb.read_bytes())
+    rt = {"bones": len(rig.data.bones), "motions": [action.name for action in imported]}
     print(f"[{cid}] COMPLETE: VRM={vrm_obj_path.stat().st_size // 1024}KB "
-          f"GLB={(CHAR_GLB_DIR / f'{cid}.glb').stat().st_size // 1024}KB "
-          f"motions={len(actions)} roundtrip={rt}", flush=True)
+          f"GLB={glb.stat().st_size // 1024}KB roundtrip={rt}", flush=True)
     return rt
 
 
@@ -260,12 +257,16 @@ def main():
     parser.add_argument("--chars", nargs="*", default=[], help="Character IDs to process")
     parser.add_argument("--all", action="store_true")
     parser.add_argument("--previews", action="store_true")
+    parser.add_argument("--output-dir", type=Path, default=AI_ROOT, help="Directory for generated assets")
     args = parser.parse_args(argv)
 
     selected = CHARACTERS if args.all or not args.chars else [c for c in CHARACTERS if c["id"] in args.chars]
+    unknown = set(args.chars) - {spec["id"] for spec in CHARACTERS}
+    if unknown:
+        parser.error(f"Unknown character IDs: {', '.join(sorted(unknown))}")
     summary = {}
     for spec in selected:
-        summary[spec["id"]] = process_character(spec, render_previews=args.previews)
+        summary[spec["id"]] = process_character(spec, args.output_dir.resolve(), render_previews=args.previews)
     print("SUMMARY:", json.dumps(summary, indent=2), flush=True)
 
 

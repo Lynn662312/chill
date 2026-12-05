@@ -39,6 +39,7 @@ export class GlbRenderer implements RenderAdapter {
   protected mixer: THREE.AnimationMixer | null = null;
   protected clips = new Map<string, THREE.AnimationAction>();
   protected current: THREE.AnimationAction | null = null;
+  private returnToIdle = false;
   protected idleName = "idle-bob";
   protected procedural = new ProceduralPlayer(() => this.stage?.reducedMotion() ?? false);
   protected idleProcedural = false;
@@ -98,9 +99,6 @@ export class GlbRenderer implements RenderAdapter {
     if (animations.length) {
       this.mixer = new THREE.AnimationMixer(model);
       for (const clip of animations) this.clips.set(clip.name, this.mixer.clipAction(clip));
-      this.mixer.addEventListener("finished", (e: { action: THREE.AnimationAction }) => {
-        if (e.action === this.current && e.action.clampWhenFinished === false) this.playIdle();
-      });
     }
     this.idleName = this.pickIdle(manifest);
     this.playIdle();
@@ -108,11 +106,17 @@ export class GlbRenderer implements RenderAdapter {
 
   protected pickIdle(manifest: Manifest): string {
     const names = new Set(manifest.actions.map((a) => a.name));
-    for (const c of ["Idle", "idle", "idle-bob"]) if (names.has(c)) return c;
+    for (const c of ["Idle", "idle", "Idle_Stand", "idle-bob"]) if (names.has(c)) return c;
     return manifest.actions.find((a) => a.loop)?.name ?? manifest.actions[0]?.name ?? "idle-bob";
   }
 
-  protected playIdle(): void { this.play(this.idleName, { loop: true }); }
+  protected playIdle(): void {
+    if (this.idleName === "idle-bob" && !this.clips.has(this.idleName)) {
+      this.current?.stop();
+      this.current = null;
+    }
+    this.play(this.idleName, { loop: true });
+  }
 
   play(action: string, opts: PlayOptions = {}): void {
     if (!this.manifest) return;
@@ -133,7 +137,9 @@ export class GlbRenderer implements RenderAdapter {
     const loop = opts.loop ?? isIdle;
     next.reset();
     next.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, loop ? Infinity : 1);
-    next.clampWhenFinished = !!opts.hold;
+    // Keep the final pose available as the outgoing pose during the blend to idle.
+    next.clampWhenFinished = !loop;
+    this.returnToIdle = !loop && !opts.hold;
     next.enabled = true;
     if (this.current && this.current !== next) next.crossFadeFrom(this.current, FADE_S, false);
     next.play();
@@ -266,6 +272,10 @@ export class GlbRenderer implements RenderAdapter {
 
   update(dt: number): void {
     this.mixer?.update(dt);
+    if (this.returnToIdle && this.current?.paused) {
+      this.returnToIdle = false;
+      this.playIdle();
+    }
     const tr = this.procedural.update(dt);
     if (tr) {
       this.pivot.position.set(tr.px, tr.py, tr.pz);

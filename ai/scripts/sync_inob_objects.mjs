@@ -16,7 +16,6 @@ export const RIGGED_MOTIONS = [
   "Point_Right",
   "Fix_Clothes",
   "Scratch_Head",
-  "Cross_Arms",
   "Hands_On_Hips",
   "Talk_Gesture",
   "Talk_Excited",
@@ -30,7 +29,7 @@ export const RIGGED_MOTIONS = [
   "Plug_HDMI",
 ];
 
-const RIGGED_EXPRESSIONS = ["neutral", "happy", "angry", "sad", "surprised", "relaxed"];
+const RIGGED_EXPRESSIONS = ["happy", "angry", "sad", "surprised"];
 
 const RIGGED_ALIASES = {
   stand: "Idle_Stand",
@@ -41,7 +40,6 @@ const RIGGED_ALIASES = {
   point: "Point_Right",
   clothes: "Fix_Clothes",
   scratch: "Scratch_Head",
-  cross: "Cross_Arms",
   scold: "Hands_On_Hips",
   talk: "Talk_Gesture",
   big_dream: "Talk_Excited",
@@ -182,9 +180,7 @@ async function main() {
     let pText = await readFile(personaPath, "utf8");
     pText = pText
       .replace(/< 50m/g, "< 15m")
-      .replace(/>= 50m/g, ">= 15m")
-      .replace(/`relaxed`/g, "`happy`")
-      .replace(/`neutral`/g, "`sad`");
+      .replace(/>= 50m/g, ">= 15m");
     await writeFile(personaPath, pText, "utf8");
   }
 

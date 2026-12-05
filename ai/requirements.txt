@@ -1,0 +1,7 @@
+# The AI service uses Node.js 22.18+ and npm. Install its locked modules with:
+#   npm --prefix ai/inob ci
+#
+# No pip packages are required. The optional asset scripts run inside Blender
+# with its bundled bpy, bmesh, mathutils and the VRM Add-on for Blender.
+# For the optional local dialogue provider, install Ollama and run:
+#   ollama pull qwen3:8b

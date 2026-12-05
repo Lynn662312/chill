@@ -12,6 +12,8 @@ export interface WallOccluder {
   maxX: number;
   minZ: number;
   maxZ: number;
+  minY?: number;
+  maxY?: number;
   /** If true, sound passes freely (e.g. an open doorway or open partition). */
   isOpen?: boolean;
 }
@@ -21,8 +23,10 @@ export interface SceneCharacterPosition {
   name: string;
   position: Vec3;
   active: boolean;
-  /** Set true by frontend raycast/room check when walls/closed doors block line-of-sound ("blocked = no listen"). */
+  /** Set true when walls or closed doors block sound from the player. */
   isBlocked?: boolean;
+  /** NPC speaker IDs whose line of sound to this character is blocked. */
+  blockedFromIds?: string[];
   /** Optional room/zone identifier; useful for debugging or room-level diagnostics. */
   roomId?: string;
 }
@@ -30,7 +34,8 @@ export interface SceneCharacterPosition {
 export interface AcousticHearingEntry {
   timestampIso: string;
   clockTime: string;
-  speaker: "user";
+  speaker: "user" | "npc";
+  speakerName?: string;
   addressedToId: string;
   addressedToName: string;
   text: string;
@@ -84,7 +89,7 @@ export interface ThreeLayerPrompt {
   /** Layer 1: Static byte-identical prefix per character (maximizes KV / prompt prefix cache). */
   layer1PersonaPrefix: string;
   layer1Hash: string;
-  /** Layer 2: Strictly isolated per-character dynamic context (overheard <50m log + approximate progress glance). */
+  /** Layer 2: Per-character hearing log and qualitative progress. */
   layer2IsolatedContext: string;
   layer2Hash: string;
   /** Layer 3: Current turn input asking AI to reply explicitly using Layer 1 + Layer 2. */
@@ -93,24 +98,5 @@ export interface ThreeLayerPrompt {
   messages: Array<{ role: "system" | "user" | "assistant"; content: string }>;
   cacheHit: {
     layer1PrefixReused: boolean;
-    layer2ContextReused: boolean;
-  };
-}
-
-export interface BrainRouteResult {
-  characterId: string;
-  provider: "openai" | "ollama";
-  model: string;
-  rawText: string;
-  spokenText: string;
-  actions: string[];
-  faces: string[];
-  latencyMs: number;
-  promptTokensEstimate: number;
-  cachedPromptChars: number;
-  usage?: {
-    promptTokens?: number;
-    completionTokens?: number;
-    cachedTokens?: number;
   };
 }

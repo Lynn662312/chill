@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { voiceEngine } from './audio/voiceEngine';
+import { DialogueTurns } from './logic/dialogueTurns';
 import { AndroidPhone } from './components/AndroidPhone';
 import { CareerSelect } from './components/CareerSelect';
 import { DeskPhoneHUD } from './components/DeskPhoneHUD';
@@ -138,7 +139,16 @@ export default function App() {
   const memoryRef = useRef(memory);
   memoryRef.current = memory;
   const firedEventsRef = useRef<Set<string>>(new Set());
+  const dialogueTurns = useRef(new DialogueTurns()).current;
+  const selectedColleagueRef = useRef<CharacterId | null>(null);
+  const recentColleagueTurns = useRef(new Map<CharacterId, number>());
   const toastTimerRef = useRef<number | null>(null);
+
+  const cancelDialogue = useCallback(() => {
+    dialogueTurns.cancel();
+    voiceEngine.stopSpeaking();
+    setIsNpcThinking(false);
+  }, [dialogueTurns]);
 
   // Dynamic visitor patience tracking (if a walk-in waits too long, they get angry!)
   const visitorWaitRef = useRef<{
@@ -285,6 +295,28 @@ export default function App() {
     ) => Promise<void>
   >(async () => {});
 
+  const speakNpcLine = useCallback((line: ActiveSpeakerState, onComplete?: () => void) => {
+    const setSpeaking = (isSpeaking: boolean, voiceSource?: ActiveSpeakerState['voiceSource']) => {
+      if (line.channel !== 'phone' && Object.hasOwn(CHARACTER_APPEARANCES, line.id)) {
+        patchDirective(line.id as SceneCharacterId, { isSpeaking });
+      }
+      setActiveSpeaker((current) =>
+        current?.id === line.id && current.lastSpokenText === line.lastSpokenText
+          ? { ...current, isSpeaking, voiceSource: voiceSource ?? current.voiceSource }
+          : current
+      );
+    };
+    voiceEngine.speakAsCharacter(line.id, line.lastSpokenText, {
+      isPhone: line.channel === 'phone',
+      audioId: line.audioId,
+      onStart: (source) => setSpeaking(true, source),
+      onEnd: (completed) => {
+        setSpeaking(false);
+        if (completed) onComplete?.();
+      },
+    });
+  }, [patchDirective]);
+
   // Speak NPC response with live captions and 3D character animation
   const playNpcReply = useCallback(
     (
@@ -384,39 +416,32 @@ export default function App() {
               location: nextLocation,
               action: payload.action,
               emotion: payload.emotion,
-              isSpeaking: true,
+              isSpeaking: false,
+              motion: payload.motion,
             },
           };
         });
       }
 
-      setActiveSpeaker({
+      const line: ActiveSpeakerState = {
         id: characterId,
         name: speakerName,
         roleLabel,
         channel,
         emotion: payload.emotion,
         lastSpokenText: payload.spokenResponse,
-        isSpeaking: true,
-      });
-
-      voiceEngine.speakAsCharacter(characterId, payload.spokenResponse, {
-        isPhone: channel === 'phone',
-        onEnd: () => {
-          if (sceneChar) {
-            patchDirective(sceneChar, { isSpeaking: false });
-          }
-          setActiveSpeaker((prev) =>
-            prev && prev.id === characterId ? { ...prev, isSpeaking: false } : prev
-          );
-          if (channel === 'phone' && payload.action === 'hang_up') {
-            voiceEngine.playPhoneConnectClick(true);
-            setActivePhoneTarget(null);
-          }
-        },
+        audioId: payload.audioId,
+        isSpeaking: false,
+      };
+      setActiveSpeaker(line);
+      speakNpcLine(line, () => {
+        if (channel === 'phone' && payload.action === 'hang_up') {
+          voiceEngine.playPhoneConnectClick(true);
+          setActivePhoneTarget(null);
+        }
       });
     },
-    [patchDirective, showToast, triggerConvincedWalkIn]
+    [showToast, speakNpcLine, triggerConvincedWalkIn]
   );
 
   // Call backend AI NPC endpoint
@@ -429,10 +454,22 @@ export default function App() {
       labelOverride?: string,
       visitorWaitSeconds = 0
     ) => {
+      const message = userMessage.trim();
+      const clicked = triggerEvent === 'player_clicked_character';
+      const kind = message ? 'player' : clicked || channel === 'phone' ? 'interaction' : 'ambient';
+      const now = performance.now();
+      const lastDirect = recentColleagueTurns.current.get(characterId) ?? -Infinity;
+      const officeCheckIn = triggerEvent === 'shift_start' || triggerEvent === 'casual_sales_checkin' || triggerEvent === 'pre_meeting_checkin';
+      if ((clicked || officeCheckIn) && now - lastDirect < 30_000) return;
+      const turn = dialogueTurns.begin(kind, JSON.stringify([channel, characterId, message.toLowerCase() || triggerEvent]), voiceEngine.isDialogueBusy(), now);
+      if (!turn) return;
+      if (kind !== 'ambient') voiceEngine.stopSpeaking();
+      if (channel === 'desk' && kind !== 'ambient') recentColleagueTurns.current.set(characterId, now);
+
       setErrorBanner(null);
       setIsNpcThinking(true);
 
-      if (userMessage.trim()) {
+      if (message) {
         // Student replied -> reset visitor wait anger clock!
         if (characterId === visitorWaitRef.current.id) {
           visitorWaitRef.current.sinceSec = memoryRef.current.elapsedSeconds;
@@ -447,7 +484,7 @@ export default function App() {
               speaker: 'student',
               speakerLabel: 'Student',
               channel,
-              text: userMessage.trim(),
+              text: message,
               timestamp: Date.now(),
             },
           ],
@@ -458,35 +495,43 @@ export default function App() {
         const res = await fetch('/api/npc/respond', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          signal: turn.controller.signal,
           body: JSON.stringify({
             characterId,
-            userMessage,
+            userMessage: message,
             triggerEvent,
             visitorWaitSeconds,
             memory: memoryRef.current,
           }),
         });
         const data = await res.json();
+        if (!dialogueTurns.isCurrent(turn)) return;
         if (!res.ok) {
           throw new Error(data.error || 'Could not reach AI colleague.');
         }
+        if (channel === 'desk') recentColleagueTurns.current.set(characterId, performance.now());
         playNpcReply(characterId, channel, data as NpcResponsePayload, labelOverride);
       } catch (err) {
+        if (!dialogueTurns.isCurrent(turn)) return;
         const msg = err instanceof Error ? err.message : 'Unable to connect to simulation service.';
         setErrorBanner(msg);
       } finally {
-        setIsNpcThinking(false);
+        if (dialogueTurns.finish(turn)) setIsNpcThinking(false);
       }
     },
-    [playNpcReply]
+    [dialogueTurns, playNpcReply]
   );
 
   queryNpcRef.current = queryNpc;
 
   // Start a new role session (Laptop starts on desk & OFF, user starts right in workspace)
   const startRole = useCallback((role: RoleType) => {
-    voiceEngine.stopSpeaking();
+    voiceEngine.preparePlayback();
+    cancelDialogue();
+    dialogueTurns.reset();
     voiceEngine.stopListening();
+    selectedColleagueRef.current = null;
+    recentColleagueTurns.current.clear();
     firedEventsRef.current = new Set();
     visitorWaitRef.current = { id: null, sinceSec: 0, warned: false };
     setMemory(createInitialMemory(role));
@@ -509,7 +554,7 @@ export default function App() {
     setErrorBanner(null);
     setToastNotice(null);
     setPhase('office');
-  }, []);
+  }, [cancelDialogue, dialogueTurns]);
 
   // Shift timer
   useEffect(() => {
@@ -559,7 +604,7 @@ export default function App() {
         const threshold = waiter.id === 'customer_cafe' ? 18 : 22;
         if (waited >= threshold) {
           waiter.warned = true;
-          patchDirective(waiter.id, { emotion: 'impatient', action: 'cross_arms' });
+          patchDirective(waiter.id, { emotion: 'impatient', action: 'gesture_explain' });
           queryNpc(waiter.id, 'desk', '', 'waiting_too_long', undefined, waited);
         }
       }
@@ -598,7 +643,7 @@ export default function App() {
       cameraPreset !== 'meeting'
     ) {
       fired.add('meeting_late_scold_1');
-      patchDirective('boss', { location: 'desk', action: 'cross_arms', emotion: 'impatient' });
+      patchDirective('boss', { location: 'desk', action: 'gesture_explain', emotion: 'impatient' });
       if (!activePhoneTarget) {
         queryNpc('boss', 'desk', '', 'late_for_meeting_scold');
       }
@@ -611,7 +656,7 @@ export default function App() {
       cameraPreset !== 'meeting'
     ) {
       fired.add('meeting_late_scold_2');
-      patchDirective('boss', { location: 'desk', action: 'cross_arms', emotion: 'impatient' });
+      patchDirective('boss', { location: 'desk', action: 'gesture_explain', emotion: 'impatient' });
       if (!activePhoneTarget) {
         queryNpc('boss', 'desk', '', 'very_late_for_meeting_scold');
       }
@@ -661,7 +706,7 @@ export default function App() {
 
   // Enter Meeting Room (walking through left glass doorway or clicking Meeting Room door)
   const handleEnterMeeting = useCallback(() => {
-    voiceEngine.stopSpeaking();
+    cancelDialogue();
     voiceEngine.stopListening();
     setIsListening(false);
     setActivePcId(null);
@@ -672,17 +717,20 @@ export default function App() {
     setCameraPreset('meeting');
     patchDirective('boss', { location: 'meeting', action: 'walk_to_meeting' });
     patchDirective('manager', { location: 'meeting', action: 'walk_to_meeting' });
-  }, [patchDirective]);
+  }, [cancelDialogue, patchDirective]);
 
   // Meeting Room live pitch Q&A
   const submitMeetingPitch = useCallback(
     async (spokenText: string) => {
+      const trimmed = spokenText.trim();
+      const turn = dialogueTurns.begin('player', JSON.stringify(['meeting', trimmed.toLowerCase()]));
+      if (!turn) return;
+      voiceEngine.stopSpeaking();
       setErrorBanner(null);
       setIsNpcThinking(true);
       const speakerToAsk = meetingSpeakerTurn;
       setMeetingSpeakerTurn((prev) => (prev === 'boss' ? 'manager' : 'boss'));
 
-      const trimmed = spokenText.trim();
       if (trimmed) {
         setMemory((prev) => ({
           ...prev,
@@ -718,6 +766,7 @@ export default function App() {
         const res = await fetch('/api/meeting/question', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          signal: turn.controller.signal,
           body: JSON.stringify({
             speaker: speakerToAsk,
             studentPitchText: trimmed,
@@ -726,17 +775,18 @@ export default function App() {
           }),
         });
         const data = await res.json();
+        if (!dialogueTurns.isCurrent(turn)) return;
         if (!res.ok) {
           throw new Error(data.error || 'Could not reach meeting panel.');
         }
         playNpcReply(speakerToAsk, 'meeting', data as NpcResponsePayload);
       } catch (err) {
-        setErrorBanner(err instanceof Error ? err.message : 'Meeting panel error.');
+        if (dialogueTurns.isCurrent(turn)) setErrorBanner(err instanceof Error ? err.message : 'Meeting panel error.');
       } finally {
-        setIsNpcThinking(false);
+        if (dialogueTurns.finish(turn)) setIsNpcThinking(false);
       }
     },
-    [meetingSpeakerTurn, playNpcReply]
+    [dialogueTurns, meetingSpeakerTurn, playNpcReply]
   );
 
   // Desk/Phone spoken or typed submission (Phone calls enforce Voice-Only!)
@@ -760,7 +810,13 @@ export default function App() {
       }
 
       let targetChar: CharacterId = 'manager';
-      if (activeSpeaker && activeSpeaker.channel === 'desk') {
+      const addressed = clean.match(/^(?:(?:hi|hello|hey|oi)[,!\s]+)?(boss\b|richard\b|elena\b|manager\b)/i)?.[1].toLowerCase();
+      if (addressed) {
+        targetChar = addressed === 'boss' || addressed === 'richard' ? 'boss' : 'manager';
+        selectedColleagueRef.current = targetChar;
+      } else if (selectedColleagueRef.current) {
+        targetChar = selectedColleagueRef.current;
+      } else if (activeSpeaker && activeSpeaker.channel === 'desk') {
         targetChar = activeSpeaker.id;
       } else if (directives.boss.location === 'desk') {
         targetChar = 'boss';
@@ -784,12 +840,12 @@ export default function App() {
   // Toggle Web Speech API mic
   const handleToggleMic = useCallback(() => {
     if (isListening) {
-      voiceEngine.stopListening();
+      voiceEngine.stopListening(true);
       setIsListening(false);
       return;
     }
 
-    voiceEngine.stopSpeaking();
+    cancelDialogue();
     setInterimSpeech('');
     const started = voiceEngine.startListening({
       continuous: cameraPreset === 'meeting',
@@ -813,7 +869,7 @@ export default function App() {
     } else {
       setErrorBanner('Voice recognition is unavailable in this browser.');
     }
-  }, [isListening, cameraPreset, handleStudentSpeech]);
+  }, [isListening, cameraPreset, handleStudentSpeech, cancelDialogue]);
 
   // Pure Manual Phone Dialing (supports Desk Phone & Holdable Android Phone across all 50 leads + Agency!)
   const handlePlaceCall = useCallback(
@@ -821,6 +877,7 @@ export default function App() {
       const normalized = rawNumber.replace(/\s+/g, '');
       if (!normalized) return;
 
+      cancelDialogue();
       setLastDialedNumber(rawNumber.trim());
       if (openDeskPhone) {
         setPhoneOpen(true);
@@ -890,6 +947,7 @@ export default function App() {
             matchedLead.id,
             'phone',
             {
+              audioId: matchedLead.id,
               spokenResponse:
                 matchedLead.quickExcuse ||
                 'Sorry wrong number, super busy right now—bye!',
@@ -918,7 +976,7 @@ export default function App() {
         queryNpc(matchedLead.id, 'phone', '', 'cold_call_pickup', label);
       }, 700);
     },
-    [playNpcReply, queryNpc]
+    [cancelDialogue, playNpcReply, queryNpc]
   );
 
   // Clicking 3D interactive objects in the scene
@@ -977,6 +1035,7 @@ export default function App() {
       }
 
       // Clicked a 3D character -> focus & talk to them
+      selectedColleagueRef.current = target;
       setActivePcId(null);
       setPhoneOpen(false);
       setHandbookOpen(false);
@@ -1013,7 +1072,7 @@ export default function App() {
   // Confirmed End-of-Day Evaluation
   const handleConfirmFinalize = useCallback(async () => {
     setFinalizeConfirmOpen(false);
-    voiceEngine.stopSpeaking();
+    cancelDialogue();
     voiceEngine.stopListening();
     setIsListening(false);
     setActivePcId(null);
@@ -1040,14 +1099,15 @@ export default function App() {
       setErrorBanner(err instanceof Error ? err.message : 'Score failed.');
       setPhase('office');
     }
-  }, []);
+  }, [cancelDialogue]);
 
   useEffect(() => {
     return () => {
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+      dialogueTurns.cancel();
       voiceEngine.dispose();
     };
-  }, []);
+  }, [dialogueTurns]);
 
   // =========================================================================
   // SCREEN ROUTING
@@ -1158,17 +1218,19 @@ export default function App() {
               <span className="text-xs font-semibold text-amber-300 whitespace-nowrap">
                 {activeSpeaker.name}
               </span>
+              {activeSpeaker.voiceSource && (
+                <span className="text-xs text-stone-300">
+                  {activeSpeaker.voiceSource === 'elevenlabs' ? 'ElevenLabs' : activeSpeaker.voiceSource === 'browser' ? 'Browser voice' : 'Captions only'}
+                </span>
+              )}
             </div>
 
             <button
               type="button"
               aria-label="Repeat audio"
               title="Repeat audio"
-              onClick={() =>
-                voiceEngine.speakAsCharacter(activeSpeaker.id, activeSpeaker.lastSpokenText, {
-                  isPhone: activeSpeaker.channel === 'phone',
-                })
-              }
+              disabled={!activeSpeaker.audioId && !activeSpeaker.isSpeaking && activeSpeaker.lastSpokenText.startsWith('... (Dead silence')}
+              onClick={() => speakNpcLine(activeSpeaker)}
               className="p-1 rounded hover:bg-white/10 text-stone-300 hover:text-white cursor-pointer shrink-0"
             >
               <RotateCw className="w-3.5 h-3.5" />
@@ -1251,7 +1313,7 @@ export default function App() {
           isCallerSpeaking={Boolean(activeSpeaker?.channel === 'phone' && activeSpeaker.isSpeaking)}
           onPlaceCall={(num) => handlePlaceCall(num, undefined, false)}
           onHangUp={() => {
-            voiceEngine.stopSpeaking();
+            cancelDialogue();
             voiceEngine.playPhoneConnectClick(true);
             setActivePhoneTarget(null);
             setActiveSpeaker(null);
@@ -1274,7 +1336,7 @@ export default function App() {
           onClearDigit={() => setDialedNumber('')}
           onPlaceCall={(num) => handlePlaceCall(num, undefined, true)}
           onHangUp={() => {
-            voiceEngine.stopSpeaking();
+            cancelDialogue();
             voiceEngine.playPhoneConnectClick(true);
             setActivePhoneTarget(null);
             setActiveSpeaker(null);
@@ -1307,8 +1369,11 @@ export default function App() {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                if (isOnPhoneCall || !typedInput.trim() || isNpcThinking) return;
+                if (isOnPhoneCall || !typedInput.trim()) return;
                 const text = typedInput.trim();
+                voiceEngine.stopListening();
+                setIsListening(false);
+                setInterimSpeech('');
                 setTypedInput('');
                 handleStudentSpeech(text, false);
               }}
@@ -1345,7 +1410,6 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleToggleMic}
-                disabled={isNpcThinking}
                 aria-label={isListening ? 'Stop mic' : 'Use mic'}
                 title={isListening ? 'Stop mic' : 'Speak with mic'}
                 className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors shrink-0 cursor-pointer disabled:opacity-45 ${
@@ -1361,7 +1425,7 @@ export default function App() {
 
               <button
                 type="submit"
-                disabled={isOnPhoneCall || isNpcThinking || !typedInput.trim()}
+                disabled={isOnPhoneCall || !typedInput.trim()}
                 aria-label="Send message"
                 title={isOnPhoneCall ? 'Typing disabled on phone calls' : 'Send'}
                 className="w-9 h-9 rounded-full bg-white/90 hover:bg-white text-stone-900 flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"

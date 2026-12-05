@@ -6,6 +6,7 @@
 // by node name (gltf-transform does not know VRM and would drop it).
 //
 //   node tools/optimize-models.mjs <model.glb|model.vrm> [...more]
+//   node tools/optimize-models.mjs --base-color-gain=1.25 <fresh character exports>
 //   node tools/optimize-models.mjs --all        (every model in dr-bonez/ and slash-it-out/)
 // three.js loads the result through GLTFLoader.setMeshoptDecoder (see @inob/adapters/render).
 import { readFileSync, statSync, writeFileSync, readdirSync } from "node:fs";
@@ -13,7 +14,7 @@ import { join, dirname, resolve, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { NodeIO } from "@gltf-transform/core";
 import { ALL_EXTENSIONS, EXTTextureWebP } from "@gltf-transform/extensions";
-import { dedup, meshopt, prune, resample } from "@gltf-transform/functions";
+import { dedup, listTextureSlots, meshopt, prune, resample } from "@gltf-transform/functions";
 import { MeshoptDecoder, MeshoptEncoder } from "meshoptimizer";
 import sharp from "sharp";
 
@@ -82,7 +83,20 @@ function carryVrm(src, out) {
 
 const MB = (n) => `${(n / 1048576).toFixed(1)} MB`;
 
-async function optimize(path) {
+async function brightenColorTexture(image, gain) {
+  const { data, info } = await image.toColourspace("srgb").ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  for (let i = 0; i < data.length; i += 4) {
+    const peak = Math.max(data[i], data[i + 1], data[i + 2]);
+    // Limit the gain for highlights and preserve the RGB proportions and alpha.
+    const scale = Math.min(gain, peak === 0 ? gain : 255 / peak);
+    data[i] = Math.round(data[i] * scale);
+    data[i + 1] = Math.round(data[i + 1] * scale);
+    data[i + 2] = Math.round(data[i + 2] * scale);
+  }
+  return sharp(data, { raw: { width: info.width, height: info.height, channels: info.channels } });
+}
+
+async function optimize(path, baseColorGain) {
   const before = statSync(path).size;
   const srcBytes = new Uint8Array(readFileSync(path));
   const src = readGlb(srcBytes).json;
@@ -100,11 +114,18 @@ async function optimize(path) {
   doc.createExtension(EXTTextureWebP).setRequired(true);
   for (const tex of doc.getRoot().listTextures()) {
     const img = tex.getImage();
-    if (!img || tex.getMimeType() === "image/webp") continue;
+    if (!img) continue;
+    const slots = listTextureSlots(tex);
+    const brighten = baseColorGain !== 1 && slots.includes("baseColorTexture");
+    if (brighten && slots.some((slot) => slot !== "baseColorTexture")) {
+      throw new Error(`Cannot brighten a base color texture shared with ${slots.join(", ")}`);
+    }
+    if (!brighten && tex.getMimeType() === "image/webp") continue;
     const data = /_(rough|metal)/i.test(tex.getName() || tex.getURI());
     const max = data ? MAX_DATA : MAX_MAIN;
-    const webp = await sharp(img).resize({ width: max, height: max, fit: "inside", withoutEnlargement: true })
-      .webp({ quality: data ? 80 : 86, effort: 5 }).toBuffer();
+    let image = sharp(img).resize({ width: max, height: max, fit: "inside", withoutEnlargement: true });
+    if (brighten) image = await brightenColorTexture(image, baseColorGain);
+    const webp = await image.webp({ quality: data ? 80 : 86, effort: 5 }).toBuffer();
     tex.setImage(new Uint8Array(webp)).setMimeType("image/webp");
     if (tex.getURI()) tex.setURI(tex.getURI().replace(/\.(png|jpe?g)$/i, ".webp"));
   }
@@ -120,6 +141,12 @@ async function optimize(path) {
 }
 
 let files = process.argv.slice(2);
+const gainOption = files.find((arg) => arg.startsWith("--base-color-gain="));
+const baseColorGain = gainOption ? Number(gainOption.slice("--base-color-gain=".length)) : 1;
+if (!Number.isFinite(baseColorGain) || baseColorGain < 1 || baseColorGain > 2) {
+  throw new Error("--base-color-gain must be between 1 and 2");
+}
+files = files.filter((arg) => arg !== gainOption);
 if (files.includes("--all")) {
   files = [];
   for (const app of ["dr-bonez", "slash-it-out"]) {
@@ -129,4 +156,4 @@ if (files.includes("--all")) {
     }
   }
 }
-for (const f of files) await optimize(resolve(f));
+for (const f of files) await optimize(resolve(f), baseColorGain);

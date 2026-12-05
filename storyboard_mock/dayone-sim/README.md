@@ -1,20 +1,17 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# CareerSim Day One
 
-# Run and deploy your AI Studio app
+Use Node.js 24 or newer and keep Ollama running. From this directory:
 
-This contains everything you need to run your app locally.
+```powershell
+npm ci
+ollama pull qwen3:8b
+npm start
+```
 
-View your app in AI Studio: https://ai.studio/apps/2a6bf56e-366c-459a-9e77-3ea59b10bf50
+Open [CareerSim](http://127.0.0.1:5173/) and select Sales or Product Analyst. Use WASD to move, V to switch view, and the dialogue bar to speak with a colleague. The existing desk, phone and meeting interactions are available in both career flows where applicable.
 
-## Run Locally
+The local server uses Ollama by default. Set `AI_PROVIDER` to `openai` or `gemini` in the server environment or `ai/.env` to choose another provider. See [provider setup](../../ai/README.md#configure-the-brain).
 
-**Prerequisites:**  Node.js
+Set `ELEVENLABS_API_KEY` in `ai/.env` for the assigned character voices. The server reads each voice from its character's `object.yaml`. If a line has no usable ElevenLabs audio, the game falls back to browser speech.
 
-
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+For a production build, run `npm run build`, set `NODE_ENV=production`, and run `npm start`. The server binds to 127.0.0.1 by default. Set `PORT` and `HOST` for a different binding.

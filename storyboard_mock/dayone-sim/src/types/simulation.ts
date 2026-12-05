@@ -31,8 +31,7 @@ export type NpcAction =
   | 'exit_office'
   | 'hang_up'
   | 'nod'
-  | 'gesture_explain'
-  | 'cross_arms';
+  | 'gesture_explain';
 
 export type NpcEmotion =
   | 'neutral'
@@ -106,6 +105,8 @@ export interface DialogueEntry {
 }
 
 export interface NpcResponsePayload {
+  audioId?: string;
+  motion?: string;
   spokenResponse: string;
   action: NpcAction;
   emotion: NpcEmotion;
@@ -177,6 +178,8 @@ export interface EvaluationReport {
 }
 
 export interface ActiveSpeakerState {
+  audioId?: string;
+  voiceSource?: 'elevenlabs' | 'browser' | 'captions';
   id: CharacterId;
   name: string;
   roleLabel: string;

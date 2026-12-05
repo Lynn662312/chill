@@ -38,17 +38,22 @@ export class VrmRenderer extends GlbRenderer {
     const loader = new GLTFLoader();
     loader.register((parser) => new VRMAnimationLoaderPlugin(parser));
     const out: THREE.AnimationClip[] = [];
-    for (const a of manifest.actions.filter((x) => x.source === "vrma")) {
+    const actions = manifest.actions.filter((action) => action.source === "vrma");
+    const readClip = async (a: typeof actions[number]) => {
       try {
         const g = await loader.loadAsync(this.resolveFn(a.file ?? `animations/${a.name}.vrma`));
         const anim = (g.userData["vrmAnimations"] as VRMAnimation[] | undefined)?.[0];
-        if (!anim) continue;
+        if (!anim) throw new Error("No VRM animation in file");
         const clip = createVRMAnimationClip(anim, vrm);
         clip.name = a.name;
-        out.push(clip);
+        return clip;
       } catch (e) {
         console.warn(`[inob] could not load ${a.name}.vrma: ${String(e)}`);
       }
+    };
+    for (let i = 0; i < actions.length; i += 4) {
+      const clips = await Promise.all(actions.slice(i, i + 4).map(readClip));
+      for (const clip of clips) if (clip) out.push(clip);
     }
     return out;
   }
@@ -81,7 +86,7 @@ export class VrmRenderer extends GlbRenderer {
    */
   private restPose(): void {
     const h = this.vrm?.humanoid;
-    if (!h || this.current?.isRunning()) return;
+    if (!h || this.current?.enabled) return;
     const set = (bone: "leftUpperArm" | "rightUpperArm" | "leftLowerArm" | "rightLowerArm", z: number) => {
       const n = h.getNormalizedBoneNode(bone);
       if (n) n.rotation.set(0, 0, z);

@@ -6,6 +6,19 @@ interface VoiceProfile {
   preferFemale: boolean;
 }
 
+export type MouthShape = 'aa' | 'ih' | 'ou';
+export type VoiceSource = 'elevenlabs' | 'browser' | 'captions';
+export interface MouthPose { shape: MouthShape; weight: number }
+
+interface SpeakingLine {
+  characterId: CharacterId;
+  text: string;
+  rate: number;
+  charIndex: number;
+  anchorMs: number;
+  readLevel?: () => number;
+}
+
 const BASE_VOICE_PROFILES: Record<string, VoiceProfile> = {
   boss: { pitch: 0.82, rate: 0.96, preferFemale: false },
   manager: { pitch: 1.06, rate: 1.02, preferFemale: true },
@@ -38,6 +51,8 @@ class VoiceAndAudioEngine {
   private ambientEnabled = false;
   private recognition: SpeechRecognitionInstance | null = null;
   private isRecognizing = false;
+  private speakingLine: SpeakingLine | null = null;
+  private finishSpeech: ((completed: boolean) => void) | null = null;
 
   private ensureAudioContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
@@ -227,7 +242,16 @@ class VoiceAndAudioEngine {
     return this.ambientEnabled;
   }
 
+  public preparePlayback(): void {
+    this.ensureAudioContext();
+  }
+
+  public isDialogueBusy(): boolean {
+    return Boolean(this.recognition || this.finishSpeech);
+  }
+
   public stopSpeaking(): void {
+    this.finishSpeech?.(false);
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
         window.speechSynthesis.cancel();
@@ -237,18 +261,33 @@ class VoiceAndAudioEngine {
     }
   }
 
+  public mouthFor(characterId: CharacterId, now = performance.now()): MouthPose | null {
+    const line = this.speakingLine;
+    if (line?.characterId !== characterId) return null;
+    const position = line.charIndex + Math.max(0, now - line.anchorMs) * line.rate * 0.014;
+    const letter = line.text[position | 0]?.toLowerCase();
+    const level = line.readLevel?.();
+    if (!letter || /[ bmp.,!?;:'"-]/.test(letter) || (level !== undefined && level < 0.045)) return null;
+    const pulse = level ?? (0.72 + 0.28 * Math.sin(Math.PI * (position % 1)));
+    if (/[ouwq]/.test(letter)) return { shape: 'ou', weight: pulse };
+    if (/[eiy]/.test(letter)) return { shape: 'ih', weight: pulse };
+    return { shape: 'aa', weight: pulse * (/[ah]/.test(letter) ? 1.15 : 0.62) };
+  }
+
   public speakAsCharacter(
     characterId: CharacterId,
     text: string,
     options: {
       isPhone?: boolean;
-      onStart?: () => void;
-      onEnd?: () => void;
+      audioId?: string;
+      onStart?: (source: VoiceSource) => void;
+      onEnd?: (completed: boolean) => void;
     } = {}
   ): void {
+    this.stopSpeaking();
     const cleanText = text.replace(/[*_`#]/g, '').trim();
     if (!cleanText) {
-      options.onEnd?.();
+      options.onEnd?.(true);
       return;
     }
 
@@ -256,59 +295,182 @@ class VoiceAndAudioEngine {
       this.playPhoneLineHumPulse();
     }
 
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-      options.onStart?.();
-      const approxMs = Math.min(5000, Math.max(1200, cleanText.length * 45));
-      globalThis.setTimeout(() => options.onEnd?.(), approxMs);
+    const profile = getVoiceProfile(characterId);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const cancel = new AbortController();
+    let releaseAudio: (() => void) | undefined;
+    let started = false;
+    const line: SpeakingLine = { characterId, text: cleanText, rate: profile.rate, charIndex: 0, anchorMs: 0 };
+    const finish = (completed: boolean) => {
+      if (this.finishSpeech !== finish) return;
+      clearTimeout(timer);
+      this.finishSpeech = null;
+      this.speakingLine = null;
+      cancel.abort();
+      releaseAudio?.();
+      options.onEnd?.(completed);
+    };
+    this.finishSpeech = finish;
+    const begin = (source: VoiceSource) => {
+      if (this.finishSpeech !== finish || started) return;
+      started = true;
+      line.anchorMs = performance.now();
+      this.speakingLine = line;
+      options.onStart?.(source);
+    };
+    const captionPlayback = () => {
+      if (this.finishSpeech !== finish) return;
+      clearTimeout(timer);
+      begin('captions');
+      timer = setTimeout(() => finish(true), Math.max(900, cleanText.length * 72 / profile.rate));
+    };
+
+    const playBrowserSpeech = () => {
+      if (cancel.signal.aborted) return;
+      if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+        captionPlayback();
+        return;
+      }
+      try {
+        const utterance = new SpeechSynthesisUtterance(cleanText);
+        utterance.pitch = options.isPhone ? Math.min(1.3, profile.pitch + 0.08) : profile.pitch;
+        utterance.rate = profile.rate;
+        utterance.volume = options.isPhone ? 0.88 : 1.0;
+
+        const voices = window.speechSynthesis.getVoices();
+        const englishVoices = voices.filter((v) => v.lang.toLowerCase().startsWith('en'));
+        if (englishVoices.length > 0) {
+          const femaleHints = /female|samantha|victoria|karen|zira|google us english|aria|jenny|moira|tessa/i;
+          const maleHints = /male|daniel|alex|david|mark|google uk english male|guy|oliver|fred/i;
+          const preferred = englishVoices.find((v) =>
+            profile.preferFemale ? femaleHints.test(v.name) : maleHints.test(v.name)
+          );
+          utterance.voice = preferred || englishVoices[0];
+        }
+
+        utterance.onstart = () => {
+          if (this.finishSpeech !== finish) return;
+          clearTimeout(timer);
+          begin('browser');
+          timer = setTimeout(() => finish(true), Math.max(4500, cleanText.length * 150 / profile.rate));
+        };
+        utterance.onboundary = (event) => {
+          if (this.speakingLine !== line) return;
+          line.charIndex = event.charIndex;
+          line.anchorMs = performance.now();
+        };
+        utterance.onend = () => finish(true);
+        utterance.onerror = (event) => {
+          if (event.error === 'canceled' || event.error === 'interrupted') finish(false);
+          else if (started) finish(true);
+          else captionPlayback();
+        };
+        timer = setTimeout(() => {
+          // A browser without a working voice can still show the timed line.
+          utterance.onstart = utterance.onboundary = utterance.onend = utterance.onerror = null;
+          window.speechSynthesis.cancel();
+          captionPlayback();
+        }, 2200);
+        window.speechSynthesis.speak(utterance);
+      } catch {
+        captionPlayback();
+      }
+    };
+
+    if (!options.audioId) {
+      playBrowserSpeech();
       return;
     }
-
-    try {
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(cleanText);
-      const profile = getVoiceProfile(characterId);
-
-      utterance.pitch = options.isPhone ? Math.min(1.3, profile.pitch + 0.08) : profile.pitch;
-      utterance.rate = profile.rate;
-      utterance.volume = options.isPhone ? 0.88 : 1.0;
-
-      const voices = window.speechSynthesis.getVoices();
-      const englishVoices = voices.filter((v) => v.lang.toLowerCase().startsWith('en'));
-      if (englishVoices.length > 0) {
-        const femaleHints = /female|samantha|victoria|karen|zira|google us english|aria|jenny|moira|tessa/i;
-        const maleHints = /male|daniel|alex|david|mark|google uk english male|guy|oliver|fred/i;
-        const preferred = englishVoices.find((v) =>
-          profile.preferFemale ? femaleHints.test(v.name) : maleHints.test(v.name)
-        );
-        utterance.voice = preferred || englishVoices[0];
+    const ctx = this.ensureAudioContext();
+    const playEncodedAudio = async (encoded: ArrayBuffer) => {
+      const url = URL.createObjectURL(new Blob([encoded], { type: 'audio/mpeg' }));
+      const audio = new Audio(url);
+      audio.onended = () => finish(true);
+      releaseAudio = () => {
+        audio.onended = audio.onerror = null;
+        audio.pause();
+        audio.removeAttribute('src');
+        URL.revokeObjectURL(url);
+      };
+      audio.onerror = () => {
+        releaseAudio?.();
+        releaseAudio = undefined;
+        if (started) finish(true);
+        else playBrowserSpeech();
+      };
+      try {
+        await audio.play();
+        if (Number.isFinite(audio.duration) && audio.duration > 0) line.rate = cleanText.length / (audio.duration * 14);
+        begin('elevenlabs');
+      } catch (error) {
+        if (cancel.signal.aborted || !releaseAudio) return;
+        releaseAudio();
+        releaseAudio = undefined;
+        if (error instanceof DOMException && error.name === 'NotAllowedError') captionPlayback();
+        else playBrowserSpeech();
       }
-
-      let ended = false;
-      const finish = () => {
-        if (ended) return;
-        ended = true;
-        options.onEnd?.();
-      };
-
-      utterance.onstart = () => {
-        options.onStart?.();
-      };
-      utterance.onend = finish;
-      utterance.onerror = finish;
-
-      window.speechSynthesis.speak(utterance);
-
-      // Safety timer in case headless Chromium or muted browser never fires speechSynthesis onend
-      const fallbackMs = Math.min(18000, Math.max(2500, cleanText.length * 68));
-      window.setTimeout(() => {
-        if (!ended && !window.speechSynthesis.speaking) {
-          finish();
+    };
+    void (async () => {
+      try {
+        const response = await fetch(`/api/voice/${encodeURIComponent(options.audioId!)}`, {
+          signal: AbortSignal.any([cancel.signal, AbortSignal.timeout(15_000)]),
+        });
+        if (!response.ok || !response.headers.get('content-type')?.startsWith('audio/mpeg')) {
+          playBrowserSpeech();
+          return;
         }
-      }, fallbackMs);
-    } catch {
-      options.onStart?.();
-      window.setTimeout(() => options.onEnd?.(), 1500);
-    }
+        const encoded = await response.arrayBuffer();
+        if (cancel.signal.aborted) return;
+        if (!encoded.byteLength) {
+          playBrowserSpeech();
+          return;
+        }
+        if (!ctx || ctx.state !== 'running') {
+          await playEncodedAudio(encoded);
+          return;
+        }
+        // Decoding can detach its input. Preserve the MP3 for the media element if Web Audio rejects it.
+        const buffer = await ctx.decodeAudioData(encoded.slice(0)).catch(() => null);
+        if (cancel.signal.aborted) return;
+        if (!buffer?.duration) {
+          await playEncodedAudio(encoded);
+          return;
+        }
+        const source = ctx.createBufferSource();
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 256;
+        const samples = new Float32Array(analyser.fftSize);
+        source.buffer = buffer;
+        source.connect(analyser);
+        analyser.connect(ctx.destination);
+        let playing = false;
+        releaseAudio = () => {
+          source.onended = null;
+          source.disconnect();
+          analyser.disconnect();
+          if (playing) source.stop();
+        };
+        line.rate = cleanText.length / (buffer.duration * 14);
+        line.readLevel = () => {
+          analyser.getFloatTimeDomainData(samples);
+          let energy = 0;
+          for (const sample of samples) energy += sample * sample;
+          return Math.min(1, Math.sqrt(energy / samples.length) * 9);
+        };
+        source.onended = () => finish(true);
+        source.start();
+        playing = true;
+        begin('elevenlabs');
+      } catch {
+        if (!cancel.signal.aborted) {
+          releaseAudio?.();
+          releaseAudio = undefined;
+          line.readLevel = undefined;
+          line.rate = profile.rate;
+          playBrowserSpeech();
+        }
+      }
+    })();
   }
 
   public isSpeechRecognitionSupported(): boolean {
@@ -350,6 +512,7 @@ class VoiceAndAudioEngine {
       let accumulatedFinal = '';
 
       rec.onresult = (event: SpeechRecognitionResultEvent) => {
+        if (this.recognition !== rec) return;
         let interim = '';
         for (let i = event.resultIndex; i < event.results.length; i++) {
           const res = event.results[i];
@@ -363,18 +526,22 @@ class VoiceAndAudioEngine {
         handlers.onInterim?.(`${accumulatedFinal} ${interim}`.trim());
         if (!handlers.continuous && accumulatedFinal) {
           const finalOut = accumulatedFinal;
-          accumulatedFinal = '';
+          this.stopListening();
           handlers.onFinal(finalOut);
         }
       };
 
       rec.onerror = (event: { error?: string }) => {
+        if (this.recognition !== rec) return;
         this.isRecognizing = false;
+        this.recognition = null;
         handlers.onError(event.error || 'Microphone access blocked.');
       };
 
       rec.onend = () => {
+        if (this.recognition !== rec) return;
         this.isRecognizing = false;
+        this.recognition = null;
         if (handlers.continuous && accumulatedFinal.trim()) {
           handlers.onFinal(accumulatedFinal.trim());
           accumulatedFinal = '';
@@ -388,21 +555,23 @@ class VoiceAndAudioEngine {
       return true;
     } catch {
       this.isRecognizing = false;
+      this.recognition = null;
       handlers.onError('Could not start microphone.');
       return false;
     }
   }
 
-  public stopListening(): void {
-    if (this.recognition && this.isRecognizing) {
+  public stopListening(submit = false): void {
+    const rec = this.recognition;
+    if (!submit) this.recognition = null;
+    if (rec && this.isRecognizing) {
+      this.isRecognizing = false;
       try {
-        this.recognition.stop();
+        rec.stop();
       } catch {
-        // ignore
+        if (this.recognition === rec) this.recognition = null;
       }
     }
-    this.isRecognizing = false;
-    this.recognition = null;
   }
 
   public dispose(): void {

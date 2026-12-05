@@ -1,7 +1,10 @@
 /** Small LRU cache of encoded audio buffers (returns defensive copies since decodeAudioData detaches buffers). */
 export class ClipCache {
   private map = new Map<string, ArrayBuffer>();
-  constructor(private max = 80) {}
+  private max: number;
+  constructor(max = 80) {
+    this.max = max;
+  }
 
   get(key: string): ArrayBuffer | undefined {
     const v = this.map.get(key);

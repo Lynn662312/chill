@@ -7,7 +7,7 @@ import {
   createOakFloorTextures,
   createWallArtTexture,
   createWallSignTexture,
-} from './textures';
+} from './textures.ts';
 
 export interface OfficeInteractables {
   interactables: THREE.Object3D[];
@@ -33,21 +33,16 @@ export interface OfficeInteractables {
 }
 
 export const OFFICE_WAYPOINTS = {
-  bossOfficeSeat: new THREE.Vector3(6.2, 0, -6.3),
-  bossOfficeDoor: new THREE.Vector3(3.1, 0, -3.1),
-  bossDeskVisit: new THREE.Vector3(1.15, 0, -0.35),
+  bossOfficeStand: new THREE.Vector3(6.2, 0, -7.3),
+  bossDeskVisit: new THREE.Vector3(1.45, 0, -0.7),
   managerStart: new THREE.Vector3(-2.1, 0, -2.2),
-  managerDeskVisit: new THREE.Vector3(-1.15, 0, -0.25),
+  managerDeskVisit: new THREE.Vector3(-1.2, 0, -0.55),
   managerStandby: new THREE.Vector3(-2.3, 0, -1.6),
   receptionDoor: new THREE.Vector3(0.0, 0, -8.3),
-  receptionAisle: new THREE.Vector3(0.15, 0, -4.6),
-  visitorChairStand: new THREE.Vector3(0.15, 0, -0.65),
-  visitorChairSeat: new THREE.Vector3(0.15, 0, -0.05),
+  visitorChairStand: new THREE.Vector3(0.15, 0, -1.15),
   mockSalesStandby: new THREE.Vector3(2.1, 0, -1.9),
-  meetingDoorOuter: new THREE.Vector3(-2.3, 0, -3.1),
-  meetingDoorInner: new THREE.Vector3(-3.8, 0, -3.1),
-  meetingBossSeat: new THREE.Vector3(-7.6, 0, -5.85),
-  meetingManagerSeat: new THREE.Vector3(-5.0, 0, -5.85),
+  meetingBossStand: new THREE.Vector3(-7.6, 0, -6.8),
+  meetingManagerStand: new THREE.Vector3(-5.0, 0, -6.8),
   playerDeskHead: new THREE.Vector3(0, 1.38, 2.35),
   playerMeetingHead: new THREE.Vector3(-6.3, 1.56, -2.55),
 } as const;
@@ -124,6 +119,7 @@ export function buildOfficeEnvironment(
   // =========================================================================
   const floor = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(20, 18)), floorMat);
   floor.rotation.x = -Math.PI / 2;
+  floor.userData.walkableFloor = true;
   floor.receiveShadow = true;
   scene.add(floor);
 
@@ -133,6 +129,7 @@ export function buildOfficeEnvironment(
     trackMat(new THREE.MeshStandardMaterial({ color: 0xffffff, map: meetingCarpetTex, roughness: 0.92 }))
   );
   meetingCarpet.position.set(-6.3, 0.012, -5.0);
+  meetingCarpet.userData.walkableFloor = true;
   meetingCarpet.receiveShadow = true;
   scene.add(meetingCarpet);
 
@@ -141,6 +138,7 @@ export function buildOfficeEnvironment(
     trackMat(new THREE.MeshStandardMaterial({ color: 0xffffff, map: bossCarpetTex, roughness: 0.92 }))
   );
   bossCarpet.position.set(6.35, 0.012, -5.15);
+  bossCarpet.userData.walkableFloor = true;
   bossCarpet.receiveShadow = true;
   scene.add(bossCarpet);
 
@@ -150,6 +148,7 @@ export function buildOfficeEnvironment(
     trackMat(new THREE.MeshStandardMaterial({ color: 0xd9d2c7, roughness: 0.95 }))
   );
   workspaceRug.position.set(0, 0.01, 1.3);
+  workspaceRug.userData.walkableFloor = true;
   workspaceRug.receiveShadow = true;
   scene.add(workspaceRug);
 
@@ -261,7 +260,7 @@ export function buildOfficeEnvironment(
     topBar.position.y = 3.54;
     group.add(topBar);
 
-    const doorHalf = 0.62;
+    const doorHalf = 0.88;
     const segments: [number, number][] =
       doorOffset !== undefined
         ? [

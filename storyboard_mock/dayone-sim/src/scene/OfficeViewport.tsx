@@ -11,10 +11,8 @@ import type {
   SlideItem,
   ViewMode,
 } from '../types/simulation';
-import {
-  getActiveCharacterList,
-  resolvePlayerWalkPosition,
-} from '../logic/simulationRules';
+import { getActiveCharacterList } from '../logic/simulationRules';
+import { CARRY_RADIUS, createOfficeCollision, GESTURE_RADIUS, WALK_RADIUS, type Point } from './officeCollision';
 import {
   buildCharacterRig,
   buildPlayerAvatarRig,
@@ -23,6 +21,8 @@ import {
   type CharacterRig,
 } from './characterBuilder';
 import { buildOfficeEnvironment, OFFICE_WAYPOINTS } from './officeBuilder';
+import { avatarIds, loadApprovedAvatar } from './approvedAvatar';
+import { voiceEngine } from '../audio/voiceEngine';
 import {
   drawPcMonitorScreen,
   drawSlideToCanvas,
@@ -34,6 +34,7 @@ export interface SceneCharacterDirective {
   action: NpcAction;
   emotion: NpcEmotion;
   isSpeaking: boolean;
+  motion?: string;
 }
 
 export type SceneInteractTarget =
@@ -219,6 +220,7 @@ export function OfficeViewport({
 
     // Build 3D office architecture & interactive objects
     const office = buildOfficeEnvironment(scene, renderer, role, isSoftwareGl);
+    const collision = createOfficeCollision(scene);
     slideCanvasRef.current = office.slideCanvas;
     slideTexRef.current = office.slideTexture;
     drawSlideToCanvas(
@@ -262,6 +264,7 @@ export function OfficeViewport({
     playerRig.root.add(carriedLaptopMesh);
 
     const playerPos = new THREE.Vector3(0, 0, 2.55);
+    playerPos.y = collision.floorY(playerPos, WALK_RADIUS);
     let playerYaw = 0; // 0 = facing -Z (north toward desk & reception)
     let lookPitch = -0.06;
     let wasInMeetingRoom = false;
@@ -273,12 +276,45 @@ export function OfficeViewport({
     const activeIds = getActiveCharacterList(role);
     const rigs = new Map<SceneCharacterId, CharacterRig>();
     const lastLocations = new Map<SceneCharacterId, string>();
+    const goals = new Map<SceneCharacterId, THREE.Vector3>();
+    const retryAt = new Map<SceneCharacterId, number>();
+    const gestureEnds = new Map<SceneCharacterId, number>();
+    let carryingVisually = false;
+    let elapsed = 0;
+
+    function footprints(skip?: SceneCharacterId, includePlayer = true) {
+      const actors = [];
+      if (includePlayer) actors.push({ x: playerPos.x, z: playerPos.z, radius: carryingVisually ? CARRY_RADIUS : WALK_RADIUS });
+      for (const [id, rig] of rigs) {
+        if (id === skip || !rig.visibleInScene) continue;
+        actors.push({
+          x: rig.root.position.x, z: rig.root.position.z,
+          radius: elapsed < (gestureEnds.get(id) ?? 0) ? GESTURE_RADIUS : WALK_RADIUS,
+        });
+      }
+      return actors;
+    }
+    const approved = new Map<string, Awaited<ReturnType<typeof loadApprovedAvatar>>>();
+    const lastSpeech = new Map<SceneCharacterId, boolean>();
+    let disposed = false;
+
+    function attachAvatar(id: string, visualId: string, rig: Pick<CharacterRig, 'root' | 'bodyPivot'>) {
+      rig.bodyPivot.visible = false;
+      void loadApprovedAvatar(visualId, rig.root).then((avatar) => {
+        if (disposed) {
+          avatar.dispose();
+          return;
+        }
+        approved.set(id, avatar);
+      }).catch((error) => console.error(`Failed to load approved avatar ${visualId}`, error));
+    }
+
+    attachAvatar('player', role === 'sales' ? 'sales' : 'product-analyst', playerRig);
 
     for (const id of activeIds) {
       const rig = buildCharacterRig(id, office.contactShadowTex);
       if (id === 'boss') {
-        rig.root.position.copy(OFFICE_WAYPOINTS.bossOfficeSeat);
-        rig.isSeated = true;
+        rig.root.position.copy(OFFICE_WAYPOINTS.bossOfficeStand);
         rig.facingTarget.set(6.2, 1.2, 0);
       } else if (id === 'manager') {
         rig.root.position.copy(OFFICE_WAYPOINTS.managerStart);
@@ -290,8 +326,13 @@ export function OfficeViewport({
         rig.root.position.copy(OFFICE_WAYPOINTS.mockSalesStandby);
         rig.facingTarget.copy(OFFICE_WAYPOINTS.playerDeskHead);
       }
+      const spawn = collision.nearby(rig.root.position, WALK_RADIUS, footprints())[0];
+      if (spawn) rig.root.position.set(spawn.x, collision.floorY(spawn, WALK_RADIUS), spawn.z);
+      else rig.visibleInScene = false;
+      rig.root.visible = rig.visibleInScene;
       scene.add(rig.root);
       rigs.set(id, rig);
+      attachAvatar(id, avatarIds[id], rig);
       office.interactables.push(rig.hitProxy);
     }
 
@@ -484,89 +525,42 @@ export function OfficeViewport({
         rig.emotion = d.emotion;
         rig.isSpeaking = d.isSpeaking;
 
-        const prevLoc = lastLocations.get(id);
-        if (prevLoc !== d.location) {
-          lastLocations.set(id, d.location);
-          if (d.location === 'hidden') {
-            rig.visibleInScene = false;
-            rig.waypoints = [];
-            return;
-          }
+        if (d.location === 'hidden') {
+          rig.visibleInScene = false;
+          rig.root.visible = false;
+          rig.waypoints = [];
+          lastLocations.delete(id);
+          goals.delete(id);
+          return;
+        }
+
+        if (lastLocations.get(id) === d.location) return;
+        if (!rig.visibleInScene) {
+          const arrival = collision.nearby(rig.root.position, WALK_RADIUS, footprints(id))[0];
+          if (!arrival) return;
+          rig.root.position.set(arrival.x, collision.floorY(arrival, WALK_RADIUS), arrival.z);
           rig.visibleInScene = true;
-
-          if (id === 'boss') {
-            if (d.location === 'office') {
-              rig.waypoints = [OFFICE_WAYPOINTS.bossOfficeDoor.clone(), OFFICE_WAYPOINTS.bossOfficeSeat.clone()];
-              rig.facingTarget.set(6.2, 1.2, 0);
-            } else if (d.location === 'desk') {
-              rig.waypoints = [OFFICE_WAYPOINTS.bossOfficeDoor.clone(), OFFICE_WAYPOINTS.bossDeskVisit.clone()];
-              rig.facingTarget.copy(OFFICE_WAYPOINTS.playerDeskHead);
-            } else if (d.location === 'meeting') {
-              rig.root.position.copy(OFFICE_WAYPOINTS.meetingBossSeat);
-              rig.waypoints = [];
-              rig.isSeated = true;
-              rig.facingTarget.copy(OFFICE_WAYPOINTS.playerMeetingHead);
-            }
-          } else if (id === 'manager') {
-            if (d.location === 'desk') {
-              rig.waypoints = [OFFICE_WAYPOINTS.managerDeskVisit.clone()];
-              rig.facingTarget.copy(OFFICE_WAYPOINTS.playerDeskHead);
-            } else if (d.location === 'meeting') {
-              rig.root.position.copy(OFFICE_WAYPOINTS.meetingManagerSeat);
-              rig.waypoints = [];
-              rig.isSeated = true;
-              rig.facingTarget.copy(OFFICE_WAYPOINTS.playerMeetingHead);
-            } else {
-              rig.waypoints = [OFFICE_WAYPOINTS.managerStandby.clone()];
-              rig.facingTarget.copy(OFFICE_WAYPOINTS.playerDeskHead);
-            }
-          } else if (id === 'customer_handicraft' || id === 'customer_cafe') {
-            if (d.location === 'visitor_chair' || d.location === 'desk') {
-              if (rig.root.position.z < -6) {
-                rig.waypoints = [
-                  OFFICE_WAYPOINTS.receptionAisle.clone(),
-                  OFFICE_WAYPOINTS.visitorChairStand.clone(),
-                  OFFICE_WAYPOINTS.visitorChairSeat.clone(),
-                ];
-              } else {
-                rig.waypoints = [OFFICE_WAYPOINTS.visitorChairSeat.clone()];
-              }
-              rig.facingTarget.copy(OFFICE_WAYPOINTS.playerDeskHead);
-            } else {
-              rig.waypoints = [
-                OFFICE_WAYPOINTS.receptionAisle.clone(),
-                OFFICE_WAYPOINTS.receptionDoor.clone(),
-              ];
-            }
-          } else if (id === 'mock_sales') {
-            if (d.location === 'desk' || d.location === 'visitor_chair') {
-              rig.waypoints = [OFFICE_WAYPOINTS.visitorChairStand.clone()];
-              rig.facingTarget.copy(OFFICE_WAYPOINTS.playerDeskHead);
-            } else {
-              rig.waypoints = [OFFICE_WAYPOINTS.mockSalesStandby.clone()];
-              rig.facingTarget.copy(OFFICE_WAYPOINTS.playerDeskHead);
-            }
-          }
         }
+        lastLocations.set(id, d.location);
+        rig.waypoints = [];
+        retryAt.delete(id);
 
-        if (rig.waypoints.length === 0) {
-          if (
-            (id === 'boss' && (d.location === 'office' || d.location === 'meeting')) ||
-            (id === 'manager' && d.location === 'meeting') ||
-            ((id === 'customer_handicraft' || id === 'customer_cafe') && d.location === 'visitor_chair')
-          ) {
-            rig.isSeated = true;
-          } else {
-            rig.isSeated = false;
-          }
-        }
+        const points = OFFICE_WAYPOINTS;
+        const meeting = d.location === 'meeting';
+        const visitingDesk = d.location === 'desk' || d.location === 'visitor_chair';
+        const destination = id === 'boss'
+          ? meeting ? points.meetingBossStand : visitingDesk ? points.bossDeskVisit : points.bossOfficeStand
+          : id === 'manager'
+            ? meeting ? points.meetingManagerStand : visitingDesk ? points.managerDeskVisit : points.managerStandby
+            : visitingDesk ? points.visitorChairStand : id === 'mock_sales' ? points.mockSalesStandby : points.receptionDoor;
+        goals.set(id, destination);
+        rig.facingTarget.copy(meeting ? points.playerMeetingHead : points.playerDeskHead);
+        if (id === 'boss' && d.location === 'office') rig.facingTarget.set(6.2, 1.2, -5.4);
       });
     };
 
-    let disposed = false;
     let frameId = 0;
     let lastTime = performance.now();
-    let elapsed = 0;
 
     function afterDraw(cb: () => void) {
       if (disposed) return;
@@ -604,20 +598,26 @@ export function OfficeViewport({
 
       const currentPreset = presetRef.current;
       const currentViewMode = viewModeRef.current;
+      syncCharacterTargets();
+      carryingVisually = laptopStateRef.current === 'carrying' &&
+        (carryingVisually || collision.fits(playerPos, CARRY_RADIUS, footprints(undefined, false)));
+      const radius = carryingVisually ? CARRY_RADIUS : WALK_RADIUS;
 
       // Clean room transition when entering or leaving Meeting Room
       const nextRoomZone = currentPreset === 'meeting' ? 'meeting' : 'open';
       if (nextRoomZone !== lastRoomZone) {
         lastRoomZone = nextRoomZone;
         if (nextRoomZone === 'meeting') {
-          playerPos.set(-6.3, 0, -2.65);
+          const spot = collision.nearby({ x: -6.3, z: -2.65 }, radius, footprints(undefined, false))[0];
+          if (spot) playerPos.set(spot.x, collision.floorY(spot, radius), spot.z);
           playerYaw = 0;
           wasInMeetingRoom = true;
           const cutPreset = CAMERA_PRESETS.meeting;
           camera.position.set(...cutPreset.pos);
           currentLook.set(...cutPreset.look);
         } else {
-          playerPos.set(0, 0, 2.55);
+          const spot = collision.nearby({ x: 0, z: 2.55 }, radius, footprints(undefined, false))[0];
+          if (spot) playerPos.set(spot.x, collision.floorY(spot, radius), spot.z);
           playerYaw = 0;
           lookPitch = -0.06;
           wasInMeetingRoom = false;
@@ -646,7 +646,6 @@ export function OfficeViewport({
         if (keysDown.has('KeyA') || keysDown.has('ArrowLeft')) strafeInput -= 1;
 
         if (forwardInput !== 0 || strafeInput !== 0) {
-          isPlayerMoving = true;
           const len = Math.hypot(forwardInput, strafeInput);
           const nf = forwardInput / len;
           const ns = strafeInput / len;
@@ -660,11 +659,11 @@ export function OfficeViewport({
           const nextX = playerPos.x + (forwardX * nf + rightX * ns) * speed * dt;
           const nextZ = playerPos.z + (forwardZ * nf + rightZ * ns) * speed * dt;
 
-          const resolved = resolvePlayerWalkPosition(playerPos.x, playerPos.z, nextX, nextZ);
-          playerPos.x = resolved.x;
-          playerPos.z = resolved.z;
+          const resolved = collision.move(playerPos, { x: nextX, z: nextZ }, radius, footprints(undefined, false), true);
+          isPlayerMoving = Math.hypot(playerPos.x - resolved.x, playerPos.z - resolved.z) > 0.0001;
+          playerPos.set(resolved.x, collision.floorY(resolved, radius), resolved.z);
 
-          if (resolved.inMeetingRoom && !wasInMeetingRoom) {
+          if (playerPos.x < -3.45 && playerPos.z < -1.85 && !wasInMeetingRoom) {
             wasInMeetingRoom = true;
             onWalkIntoMeetingRef.current();
           }
@@ -681,6 +680,10 @@ export function OfficeViewport({
       playerRig.root.visible = showAvatar;
       if (showAvatar) {
         updatePlayerAvatarRig(playerRig, playerPos, playerYaw, isPlayerMoving, dt, elapsed);
+        const carrying = carryingVisually;
+        const avatar = approved.get('player');
+        avatar?.update(dt, carrying ? (isPlayerMoving ? 'Walk_Carry_Laptop' : 'Carry_Laptop') : (isPlayerMoving ? 'Walk' : 'Idle_Stand'), elapsed);
+        if (carrying) avatar?.holdLaptop(carriedLaptopMesh);
       }
 
       // Compute Camera Target for 1st-Person vs 3rd-Person & Presets
@@ -728,6 +731,11 @@ export function OfficeViewport({
 
       const camDamp = 1 - Math.exp(-7.5 * dt);
       camera.position.lerp(targetCamPos, camDamp);
+      if (currentViewMode === 'third' && (currentPreset === 'desk' || currentPreset === 'visitor')) {
+        playerHeadPos.copy(playerPos).y += 1.52;
+        collision.pullCamera(playerHeadPos, camera.position);
+        if (camera.position.distanceToSquared(playerHeadPos) < 0.18) playerRig.root.visible = false;
+      }
       currentLook.lerp(targetLookPos, camDamp);
       camera.lookAt(currentLook);
 
@@ -737,7 +745,7 @@ export function OfficeViewport({
       office.deskDockHitProxy.visible = lState === 'carrying';
       office.meetingLaptopGroup.visible = lState === 'meeting_table';
       office.meetingHdmiLooseGroup.visible = lState !== 'meeting_table';
-      carriedLaptopMesh.visible = lState === 'carrying';
+      carriedLaptopMesh.visible = carryingVisually;
 
       office.meetingHdmiHitProxy.userData.label =
         lState === 'carrying'
@@ -756,12 +764,33 @@ export function OfficeViewport({
       office.phoneLedMat.color.setHex(phoneActiveRef.current ? 0xf59e0b : 0x10b981);
       office.phoneLedMat.emissive.setHex(phoneActiveRef.current ? 0xf59e0b : 0x10b981);
 
-      // Sync and animate articulated NPCs looking toward the player's actual position
-      syncCharacterTargets();
-      playerHeadPos.set(playerPos.x, 1.48, playerPos.z);
-
+      playerHeadPos.copy(playerPos).y += 1.48;
       rigs.forEach((rig) => {
-        updateCharacterRig(rig, dt, elapsed, playerHeadPos);
+        if (!rig.visibleInScene) return;
+        const obstacles = footprints(rig.id);
+        const gestureActive = elapsed < (gestureEnds.get(rig.id) ?? 0);
+        const goal = goals.get(rig.id);
+        if (goal && !gestureActive && !rig.waypoints.length && elapsed >= (retryAt.get(rig.id) ?? 0)) {
+          const path = collision.route(rig.root.position, goal, WALK_RADIUS, obstacles);
+          rig.waypoints = path.filter((point) => Math.hypot(point.x - rig.root.position.x, point.z - rig.root.position.z) > 0.02)
+            .map((point) => new THREE.Vector3(point.x, 0, point.z));
+          if (!rig.waypoints.length && path.length) goals.delete(rig.id);
+          retryAt.set(rig.id, elapsed + 0.7);
+        }
+
+        const move = (from: Point, target: Point) => collision.move(from, target, WALK_RADIUS, obstacles);
+        const walking = updateCharacterRig(rig, dt, elapsed, playerHeadPos, gestureActive ? (from) => from : move);
+        if (!walking && !gestureActive && rig.waypoints.length && elapsed >= (retryAt.get(rig.id) ?? 0)) {
+          rig.waypoints = [];
+        }
+        rig.root.position.y = collision.floorY(rig.root.position, gestureActive ? GESTURE_RADIUS : WALK_RADIUS);
+        const avatar = approved.get(rig.id);
+        const gesture = Boolean(avatar && rig.isSpeaking && !lastSpeech.get(rig.id) && !rig.waypoints.length
+          && collision.fits(rig.root.position, GESTURE_RADIUS, obstacles));
+        if (gesture) gestureEnds.set(rig.id, elapsed + 2.9);
+        const clip = walking ? rig.id === 'customer_cafe' ? 'Walk_Fast' : 'Walk' : 'Idle_Stand';
+        avatar?.update(dt, clip, elapsed, voiceEngine.mouthFor(rig.id), rig.action, directivesRef.current[rig.id].motion, gesture);
+        lastSpeech.set(rig.id, rig.isSpeaking);
       });
 
       renderer.render(scene, camera);
@@ -788,6 +817,7 @@ export function OfficeViewport({
       window.removeEventListener('resize', onResize);
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       carriedLaptopGeo.dispose();
+      approved.forEach((avatar) => avatar.dispose());
       carriedLaptopMat.dispose();
       office.dispose();
       envTarget.dispose();

@@ -5,7 +5,7 @@ import bpy
 import bmesh
 from mathutils import Vector, Matrix, kdtree
 
-AI_ROOT = Path(r"C:\Users\User\Downloads\chill\ai")
+AI_ROOT = Path(__file__).resolve().parent.parent
 RAW_DIR = AI_ROOT / ".raw_models"
 OBJECTS_DIR = AI_ROOT / "objects"
 CHAR_GLB_DIR = AI_ROOT / "characters" / "glb"
@@ -275,6 +275,56 @@ def _arm_inner_gap(verts, z_val, band, H, arm_center_x, min_abs_x=0.092):
     if not side_mids:
         return None
     return sum(side_mids) / float(len(side_mids))
+
+
+POSTURE_CORRECTIONS = {
+    "manager": (0.041, 0.040, 0.011, -1.8, 0.0),
+    "sales": (0.045, 0.041, 0.013, -2.2, 0.0),
+    "customer-cafe": (0.041, 0.039, 0.012, -2.1, 0.006),
+    "product-analyst": (0.049, 0.050, 0.019, -3.0, 0.022),
+}
+
+
+def correct_upper_body_posture(mesh_obj, height: float, character_id: str):
+    """Retract the head and soften the rounded upper-back surface before fitting the rig."""
+    torso_y = _mean_pt(
+        [
+            vertex.co for vertex in mesh_obj.data.vertices
+            if 0.55 * height <= vertex.co.z <= 0.70 * height and abs(vertex.co.x) < 0.07 * height
+        ],
+        (0.0, 0.0, 0.0),
+    ).y
+
+    def smoothstep(start, end, value):
+        t = min(1.0, max(0.0, (value - start) / (end - start)))
+        return t * t * (3.0 - 2.0 * t)
+
+    # The characters face -Y. Translate the head above the neck as a unit.
+    head_shift, back_reduction, shoulder_shift, chest_pitch, coat_reduction = POSTURE_CORRECTIONS.get(
+        character_id, (0.024, 0.022, 0.0, 0.0, 0.0)
+    )
+    for vertex in mesh_obj.data.vertices:
+        p = vertex.co
+        z = p.z / height
+        x = abs(p.x) / height
+        neck_center = 1.0 - smoothstep(0.055, 0.116, x)
+        whole_head = smoothstep(0.845, 0.879, z)
+        head_weight = smoothstep(0.790, 0.876, z) * max(neck_center, whole_head)
+
+        back_height = smoothstep(0.590, 0.751, z) * (1.0 - smoothstep(0.784, 0.873, z))
+        back_center = 1.0 - smoothstep(0.085, 0.163, x)
+        back_surface = smoothstep(0.018, 0.078, (p.y - torso_y) / height)
+        shoulder_band = smoothstep(0.688, 0.794, z) * (1.0 - smoothstep(0.798, 0.873, z))
+        lower_coat = smoothstep(0.421, 0.527, z) * (1.0 - smoothstep(0.645, 0.779, z))
+        p.y += height * (
+            head_shift * head_weight
+            + shoulder_shift * shoulder_band
+            - back_reduction * back_height * back_center * back_surface
+            - coat_reduction * lower_coat * back_center * back_surface
+        )
+
+    mesh_obj.data.update()
+    return chest_pitch
 
 
 def measure_landmarks(mesh_obj, H: float) -> dict:

@@ -1,8 +1,10 @@
 import 'dotenv/config';
 import express from 'express';
+import type { Response as ExpressResponse } from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import { loadAiEnv, ProviderError, requestBrain } from '../../ai/brain/llmRouter.ts';
+import { createCharacterVoices } from './characterVoices.ts';
 import {
   GROUND_TRUTH_REQUIREMENTS,
   computeActivityMetrics,
@@ -21,75 +23,44 @@ import type {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const MODEL_FALLBACK_CHAIN = ['gemini-3.1-flash-lite', 'gemini-4-hydrogen'] as const;
+const env = loadAiEnv();
+const dialogueMotions = [
+  'Talk_Gesture', 'Talk_Excited', 'Nod_Agree', 'Shake_Head_No',
+  'Wave_Greeting', 'Hands_On_Hips', 'Thumbs_Up_Praise', 'Look_Watch_Impatient',
+  'Facepalm_Sigh', 'Scratch_Head', 'Fix_Clothes', 'Point_Right', 'Point_Both_Hands',
+];
+const Type = { OBJECT: 'object', STRING: 'string', INTEGER: 'integer', BOOLEAN: 'boolean' };
 
-function formatFriendlyApiError(err: unknown): string {
-  const raw = err instanceof Error ? err.message : String(err ?? '');
-  if (/429|RESOURCE_EXHAUSTED|quota/i.test(raw)) {
-    return 'AI voice quota reached for now. Please wait a moment and try again.';
-  }
-  if (/503|UNAVAILABLE|overloaded|high demand/i.test(raw)) {
-    return 'AI service is busy right now. Please try again in a few seconds.';
-  }
-  if (/API_KEY|api key/i.test(raw)) {
-    return 'Gemini API key is missing in server configuration.';
-  }
-  return 'Could not reach the AI service right now. Please try again.';
+function formatFriendlyApiError(error: unknown) {
+  return error instanceof ProviderError ? error.message : 'The AI returned an invalid response. Please try again.';
 }
 
-function getGeminiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY || process.env.API_KEY;
-  if (!apiKey) {
-    throw new Error('GEMINI_API_KEY is not configured in environment secrets.');
-  }
-  return new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      },
+async function generateStructuredJson(params: {
+  contents: string;
+  systemInstruction: string;
+  responseSchema: Record<string, unknown>;
+  signal?: AbortSignal;
+}) {
+  return requestBrain({
+    env, fetch: globalThis.fetch, maxTokens: 640, schema: params.responseSchema, signal: params.signal,
+    messages: [
+      { role: 'system', content: params.systemInstruction + '\nRespond with a JSON object matching this schema: ' + JSON.stringify(params.responseSchema) },
+      { role: 'user', content: params.contents },
+    ],
+    validate(raw) {
+      const value = JSON.parse(raw);
+      if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+      return value as Record<string, unknown>;
     },
   });
 }
 
-async function generateStructuredJson(
-  ai: GoogleGenAI,
-  params: {
-    contents: string;
-    systemInstruction: string;
-    responseSchema: Record<string, unknown>;
-  }
-): Promise<string> {
-  let lastError: unknown = null;
-  for (const model of MODEL_FALLBACK_CHAIN) {
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        const response = await ai.models.generateContent({
-          model,
-          contents: params.contents,
-          config: {
-            systemInstruction: params.systemInstruction,
-            responseMimeType: 'application/json',
-            responseSchema: params.responseSchema,
-            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-          },
-        });
-        return (response.text ?? '{}').trim();
-      } catch (err) {
-        lastError = err;
-        const msg = err instanceof Error ? err.message : String(err);
-        const isTransient = /503|429|UNAVAILABLE|overloaded|high demand/i.test(msg);
-        if (isTransient && attempt === 0) {
-          await new Promise((r) => setTimeout(r, 450));
-          continue;
-        }
-        break;
-      }
-    }
-  }
-  throw lastError instanceof Error
-    ? lastError
-    : new Error('AI service is temporarily busy. Please try again in a moment.');
+function dialogueSignal(res: ExpressResponse) {
+  const delivery = new AbortController();
+  res.once('close', () => {
+    if (!res.writableEnded) delivery.abort();
+  });
+  return delivery.signal;
 }
 
 function summarizeMemoryForPrompt(memory: SimulationMemory): string {
@@ -177,6 +148,9 @@ SIMPLE EVERYDAY TALK RULES (MOST IMPORTANT RULE):
 - STRICTLY BANNED WORDS (NEVER use academic, formal, essay, or corporate words): "optimize", "streamline", "leverage", "utilize", "implement", "integrate", "integration", "workflow", "pipeline", "deliverables", "metrics", "analytics", "retention", "onboarding", "throughput", "throttling", "authentication", "webhook", "portal", "infrastructure", "scalability", "scalable", "constraint", "methodology", "strategy", "synergy", "stakeholder", "inventory", "commuter", "synchronize", "automated", "concise", "rapport", "feasible", "mitigate", "parameter", "criteria", "architecture", "evaluate", "e-commerce", "POS", "prioritize", "facilitate", "demonstrate", "accommodate", "requirements", "specifications", "functionality", "efficiency", "productivity", "comprehensive", "clarify", "elaborate", "approximately", "subsequently", "furthermore", "moreover", "additionally", "consequently", "nevertheless", "however", "therefore", "regarding", "concerning", "proceed", "initiate", "finalize", "inquire", "assist", "ensure", "verify", "obtain", "purchase", "commence", "objective".
 - Use normal everyday words instead! Say: "online shop" (not e-commerce), "counter screen" (not POS), "regulars" (not retention), "what's left" (not inventory), "needs" (not requirements), "make easier" (not streamline), "use" (not utilize/leverage), "set up" (not implement), "about" (not regarding/approximately), "but" (not however), "so" (not therefore), "ask" (not inquire), "help" (not assist), "check" (not verify/evaluate), "buy" (not purchase), "start" (not initiate/commence).
 - Keep it short and casual like real people talking: 1 to 3 quick spoken sentences max. Use everyday contractions ("I'm", "don't", "gonna", "wanna", "kinda", "ya know") and small natural fillers ("uh", "honestly", "wait", "hmm", "alright", "lah", "ah") where natural. Don't worry about formal grammar.
+- Speak in English with light Malaysian inflection. Answer the latest question directly using its details. Avoid repeating previous replies or giving a generic offer to help.
+- In an ongoing conversation, continue from the student's latest words. Skip a greeting you already used. If their message starts with a greeting and then says something else, react to the substance of the message.
+- The Sales laptop lists leads in the Directory. Batch 1 starts with 25 numbers. Apex Agency handles the next 25. Do not invent files, menus, or steps.
 - Never use markdown, bullet points, asterisks, emojis, or stage directions in "spokenResponse".
 - Never mention "CareerOS" (just say "your laptop" or "the computer").
 - Pick an "action" and "emotion" that match how you feel right now.
@@ -185,9 +159,9 @@ SIMPLE EVERYDAY TALK RULES (MOST IMPORTANT RULE):
   if (characterId === 'boss') {
     const lateRule =
       triggerEvent === 'late_for_meeting_scold'
-        ? `URGENT SCOLDING MOMENT: The 20-minute pitch meeting already started and the intern is STILL sitting at their desk making you and Manager Elena wait in the glass meeting room! You just stormed out of the meeting room straight to their desk. SCOLD them bluntly like a real annoyed boss (emotion: "impatient", action: "cross_arms")! Example vibe: "Hey!! Hello?! You know what time it is?! The meeting already started and Manager Elena and I are sitting in the glass room waiting for you! Grab your laptop right now, walk over there, and plug into the HDMI cable—don't keep us waiting!"`
+        ? `URGENT SCOLDING MOMENT: The 20-minute pitch meeting already started and the intern is STILL sitting at their desk making you and Manager Elena wait in the glass meeting room! You just stormed out of the meeting room straight to their desk. SCOLD them bluntly like a real annoyed boss (emotion: "impatient", action: "gesture_explain")! Example vibe: "Hey!! Hello?! You know what time it is?! The meeting already started and Manager Elena and I are sitting in the glass room waiting for you! Grab your laptop right now, walk over there, and plug into the HDMI cable—don't keep us waiting!"`
         : triggerEvent === 'very_late_for_meeting_scold'
-          ? `URGENT SECOND SCOLDING: They STILL haven't walked into the glass meeting room! Be even sharper and more fed up (emotion: "impatient", action: "cross_arms"): "Seriously?! I already called you! Pick up your laptop and get into the left glass room NOW, or we're wrapping this up without your pitch!"`
+          ? `URGENT SECOND SCOLDING: They STILL haven't walked into the glass meeting room! Be even sharper and more fed up (emotion: "impatient", action: "gesture_explain"): "Seriously?! I already called you! Pick up your laptop and get into the left glass room NOW, or we're wrapping this up without your pitch!"`
           : '';
 
     if (memory.role === 'sales') {
@@ -205,7 +179,7 @@ ${memory.dialogueLog.slice(-10).map((d) => `${d.speakerLabel}: ${d.text}`).join(
 
 Trigger: ${triggerEvent || 'Quick casual desk check-in.'}
 - Keep it plain, real, and short. If this is NOT a late scolding, ask how their calls or walk-in chats are going, or ask one simple follow-up about what they just said.
-- Return action "return_to_office" if wrapping up; otherwise "stay", "cross_arms", or "nod".
+- Return action "return_to_office" if wrapping up; otherwise "stay", "gesture_explain", or "nod".
 ${commonVoiceRule}
 `;
     }
@@ -265,7 +239,7 @@ ${commonVoiceRule}
     const isOnPhone = characterId === 'lead_29';
     const waitContext =
       !isOnPhone && (triggerEvent === 'waiting_too_long' || visitorWaitSeconds >= 18)
-        ? `DYNAMIC MOOD ALERT: You have been sitting here waiting for ${visitorWaitSeconds} seconds and the staff is ignoring you! Get annoyed and speak up impatiently (emotion: "impatient", action: "cross_arms"). Example vibe: "Uh, excuse me? Hello? You very busy right now ah? My durian puffs getting warm already leh..."`
+        ? `DYNAMIC MOOD ALERT: You have been sitting here waiting for ${visitorWaitSeconds} seconds and the staff is ignoring you! Get annoyed and speak up impatiently (emotion: "impatient", action: "gesture_explain"). Example vibe: "Uh, excuse me? Hello? You very busy right now ah? My durian puffs getting warm already leh..."`
         : !isOnPhone && visitorWaitSeconds >= 8
           ? `You've been waiting a bit (${visitorWaitSeconds}s), so clear your throat.`
           : isOnPhone
@@ -303,7 +277,7 @@ ${commonVoiceRule}
     const isOnPhone = characterId === 'lead_37';
     const waitContext =
       !isOnPhone && (triggerEvent === 'waiting_too_long' || visitorWaitSeconds >= 16)
-        ? `DYNAMIC MOOD ALERT: You have been kept waiting for ${visitorWaitSeconds} seconds while your cafe Wi-Fi is dying! Snap angrily (emotion: "impatient", action: "cross_arms"). Example vibe: "Hey—seriously?! I ran all the way over here and you're ignoring me? My cafe Wi-Fi is down and people with laptops are glaring at my staff!"`
+        ? `DYNAMIC MOOD ALERT: You have been kept waiting for ${visitorWaitSeconds} seconds while your cafe Wi-Fi is dying! Snap angrily (emotion: "impatient", action: "gesture_explain"). Example vibe: "Hey—seriously?! I ran all the way over here and you're ignoring me? My cafe Wi-Fi is down and people with laptops are glaring at my staff!"`
         : isOnPhone
           ? `You just picked up your cafe phone mid-rush ("Roast & Rush Cafe").`
           : `You just jogged into the CareerSim office after the phone call!`;
@@ -436,7 +410,7 @@ ${
 VOICE RULES:
 - Use ONLY super simple everyday words (10 to 12 year old daily talk). NEVER use academic or corporate words like "optimize", "streamline", "workflow", "integration", "scalability", "deliverables", "metrics", "onboarding", "constraint", "methodology", "infrastructure", "requirements", "functionality", "prioritize", "evaluate", "utilize", "however", "therefore", or "furthermore".
 - 1 to 3 short, natural spoken sentences max. Contractions and casual speech encouraged. No markdown, bullets, asterisks, or emojis.
-- Return JSON with spokenResponse, action ("stay" | "nod" | "cross_arms" | "gesture_explain"), and emotion.
+- Return JSON with spokenResponse, action ("stay" | "nod" | "gesture_explain"), and emotion.
 `;
 }
 
@@ -444,6 +418,7 @@ const npcResponseSchema = {
   type: Type.OBJECT,
   properties: {
     spokenResponse: { type: Type.STRING },
+    motion: { type: Type.STRING, enum: dialogueMotions, description: 'Optional gesture that matches the line.' },
     action: {
       type: Type.STRING,
       enum: [
@@ -455,7 +430,6 @@ const npcResponseSchema = {
         'hang_up',
         'nod',
         'gesture_explain',
-        'cross_arms',
       ],
     },
     emotion: {
@@ -523,13 +497,26 @@ const evaluationSchema = {
 
 async function startServer() {
   const app = express();
+  const voices = await createCharacterVoices(env);
   app.use(express.json({ limit: '2mb' }));
+  app.use('/characters', express.static(fileURLToPath(new URL('../../ai/characters/glb', import.meta.url)), { maxAge: 0, index: false }));
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, hasApiKey: Boolean(process.env.GEMINI_API_KEY || process.env.API_KEY) });
+    res.json({ ok: true, provider: env.AI_PROVIDER, ollamaModel: env.OLLAMA_MODEL, elevenLabsConfigured: Boolean(env.ELEVENLABS_API_KEY) });
+  });
+
+  app.get('/api/voice/:id', async (req, res) => {
+    if (req.get('Sec-Fetch-Site') === 'cross-site') return res.status(403).end();
+    try {
+      const clip = await voices.audio(req.params.id);
+      return res.set({ 'Content-Type': clip.contentType, 'Cache-Control': 'private, no-store' }).send(Buffer.from(clip.bytes));
+    } catch (error) {
+      return res.status(error instanceof ProviderError ? error.status : 502).json({ error: formatFriendlyApiError(error) });
+    }
   });
 
   app.post('/api/npc/respond', async (req, res) => {
+    const signal = dialogueSignal(res);
     try {
       const { characterId, userMessage, memory, triggerEvent, visitorWaitSeconds } = req.body as {
         characterId: CharacterId;
@@ -543,7 +530,6 @@ async function startServer() {
         return res.status(400).json({ error: 'Missing characterId or simulation memory.' });
       }
 
-      const ai = getGeminiClient();
       const systemInstruction = buildNpcSystemInstruction(
         characterId,
         memory,
@@ -555,15 +541,26 @@ async function startServer() {
         ? `The student just spoke to you: "${userMessage.trim()}"`
         : `Initiate this interaction naturally based on trigger context: ${triggerEvent || 'greeting'}`;
 
-      const rawText = await generateStructuredJson(ai, {
+      const { reply, provider, model } = await generateStructuredJson({
         contents: promptContent,
         systemInstruction,
         responseSchema: npcResponseSchema as unknown as Record<string, unknown>,
+        signal,
       });
-      const parsed = JSON.parse(rawText) as NpcResponsePayload;
-      if (typeof parsed.spokenResponse === 'string') {
-        parsed.spokenResponse = simplifySpokenText(parsed.spokenResponse);
+      const parsed = reply as unknown as NpcResponsePayload;
+      if (typeof parsed.spokenResponse !== 'string' || !parsed.spokenResponse.trim()) {
+        throw new ProviderError(502, 'The AI returned no dialogue. Please try again.');
       }
+      parsed.spokenResponse = simplifySpokenText(parsed.spokenResponse);
+      if (!npcResponseSchema.properties.action.enum.includes(parsed.action)) parsed.action = 'stay';
+      if (!npcResponseSchema.properties.emotion.enum.includes(parsed.emotion)) parsed.emotion = 'neutral';
+      if (!parsed.motion || !dialogueMotions.includes(parsed.motion)) delete parsed.motion;
+      if (parsed.action === 'walk_to_meeting' && !memory.meetingStarted) parsed.action = 'stay';
+      if (parsed.action === 'hang_up' && characterId !== 'agency' && !characterId.startsWith('lead_') && characterId !== 'customer_furniture') parsed.action = 'stay';
+      const offeredWalkIn = parsed.scheduleWalkIn;
+      delete parsed.unlockDirectory;
+      delete parsed.scheduleWalkIn;
+      delete parsed.leadOutcome;
 
       // Reinforce deterministic Batch-2 agency unlock
       if (
@@ -576,27 +573,32 @@ async function startServer() {
       }
 
       // Reinforce Bakery & Cafe walk-in booking when student convinces them nicely by voice
-      if (characterId === 'lead_29' && userMessage && detectWalkInConvinced(userMessage)) {
+      if (characterId === 'lead_29' && userMessage && (offeredWalkIn === 'bakery' || detectWalkInConvinced(userMessage))) {
         parsed.scheduleWalkIn = 'bakery';
         parsed.leadOutcome = 'walk_in_booked';
       }
-      if (characterId === 'lead_37' && userMessage && detectWalkInConvinced(userMessage)) {
+      if (characterId === 'lead_37' && userMessage && (offeredWalkIn === 'cafe' || detectWalkInConvinced(userMessage))) {
         parsed.scheduleWalkIn = 'cafe';
         parsed.leadOutcome = 'walk_in_booked';
       }
       if (characterId === 'lead_44' || characterId === 'customer_furniture') {
         parsed.leadOutcome = 'phone_deal';
       }
+      if (characterId.startsWith('lead_') && !['lead_29', 'lead_37', 'lead_44'].includes(characterId) && parsed.action === 'hang_up') {
+        parsed.leadOutcome = 'rejected';
+      }
 
-      return res.json(parsed);
+      return res.json({ ...parsed, provider, model, audioId: voices.issue(characterId, parsed.spokenResponse) });
     } catch (err) {
-      const raw = err instanceof Error ? err.message : 'Failed to reach Gemini API.';
+      if (signal.aborted) return;
+      const raw = err instanceof Error ? err.message : 'Failed to reach the dialogue provider.';
       console.error('[/api/npc/respond]', raw);
       return res.status(502).json({ error: formatFriendlyApiError(err) });
     }
   });
 
   app.post('/api/meeting/question', async (req, res) => {
+    const signal = dialogueSignal(res);
     try {
       const { speaker, studentPitchText, memory, currentSlideIndex } = req.body as {
         speaker: 'boss' | 'manager';
@@ -609,7 +611,6 @@ async function startServer() {
         return res.status(400).json({ error: 'Missing meeting speaker or simulation memory.' });
       }
 
-      const ai = getGeminiClient();
       const systemInstruction = buildMeetingInterrogationInstruction(
         speaker,
         memory,
@@ -620,17 +621,22 @@ async function startServer() {
         ? `The student just presented on Slide ${(currentSlideIndex ?? 0) + 1}: "${studentPitchText.trim()}"\nRespond verbally and challenge any weak spot or missing requirement.`
         : `The student just stepped up to present Slide ${(currentSlideIndex ?? 0) + 1}. Briefly invite them to pitch their plan or ask an opening tough question based on what is written on the screen.`;
 
-      const rawText = await generateStructuredJson(ai, {
+      const { reply, provider, model } = await generateStructuredJson({
         contents: promptContent,
         systemInstruction,
         responseSchema: npcResponseSchema as unknown as Record<string, unknown>,
+        signal,
       });
-      const parsed = JSON.parse(rawText) as NpcResponsePayload;
-      if (typeof parsed.spokenResponse === 'string') {
-        parsed.spokenResponse = simplifySpokenText(parsed.spokenResponse);
+      const parsed = reply as unknown as NpcResponsePayload;
+      if (typeof parsed.spokenResponse !== 'string' || !parsed.spokenResponse.trim()) {
+        throw new ProviderError(502, 'The AI returned no dialogue. Please try again.');
       }
-      return res.json(parsed);
+      parsed.spokenResponse = simplifySpokenText(parsed.spokenResponse);
+      if (!npcResponseSchema.properties.action.enum.includes(parsed.action)) parsed.action = 'stay';
+      if (!npcResponseSchema.properties.emotion.enum.includes(parsed.emotion)) parsed.emotion = 'neutral';
+      return res.json({ ...parsed, provider, model, audioId: voices.issue(speaker, parsed.spokenResponse) });
     } catch (err) {
+      if (signal.aborted) return;
       const raw = err instanceof Error ? err.message : 'Failed to generate meeting question.';
       console.error('[/api/meeting/question]', raw);
       return res.status(502).json({ error: formatFriendlyApiError(err) });
@@ -650,7 +656,6 @@ async function startServer() {
         return res.json(createZeroActivityReport(memory.role));
       }
 
-      const ai = getGeminiClient();
       const memoryBlock = summarizeMemoryForPrompt(memory);
       const groundTruthBlock = JSON.stringify(
         memory.role === 'sales'
@@ -686,12 +691,12 @@ STRICT OUTPUT FORMAT:
 - "careerFitExplanation": EXACTLY 2 short, plain-English sentences explaining why Sales or Product Analyst fits how they work.
 `;
 
-      const rawText = await generateStructuredJson(ai, {
+      const { reply } = await generateStructuredJson({
         contents: 'Generate the end-of-day evaluation JSON report for this student.',
         systemInstruction,
         responseSchema: evaluationSchema as unknown as Record<string, unknown>,
       });
-      const parsed = JSON.parse(rawText);
+      const parsed = reply;
       const normalized = normalizeEvaluationReport(parsed, memory.role, memory);
       return res.json(normalized);
     } catch (err) {
@@ -716,9 +721,9 @@ STRICT OUTPUT FORMAT:
     });
   }
 
-  const PORT = Number(process.env.PORT) || 3000;
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`CareerSim server listening on http://0.0.0.0:${PORT}`);
+  const PORT = Number(process.env.PORT) || 5173;
+  app.listen(PORT, process.env.HOST || '127.0.0.1', () => {
+    console.log(`CareerSim server listening on http://127.0.0.1:${PORT}`);
   });
 }
 

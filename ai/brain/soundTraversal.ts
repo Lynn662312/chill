@@ -25,7 +25,7 @@ export function formatClockTime(date: Date): string {
 }
 
 /**
- * Liang-Barsky 2D segment-vs-AABB intersection in XZ plane.
+ * Segment-vs-AABB intersection. Legacy occluders without height span all elevations.
  * Used as a backend safety check when `wallOccluders` are supplied alongside `isBlocked`.
  */
 export function segmentIntersectsBoxXZ(a: Vec3, b: Vec3, box: WallOccluder): boolean {
@@ -34,12 +34,16 @@ export function segmentIntersectsBoxXZ(a: Vec3, b: Vec3, box: WallOccluder): boo
   const dz = b.z - a.z;
   let t0 = 0;
   let t1 = 1;
+  const dy = b.y - a.y;
   const checks: Array<[number, number]> = [
     [-dx, a.x - box.minX],
     [dx, box.maxX - a.x],
     [-dz, a.z - box.minZ],
     [dz, box.maxZ - a.z],
   ];
+  if (box.minY !== undefined && box.maxY !== undefined) {
+    checks.push([-dy, a.y - box.minY], [dy, box.maxY - a.y]);
+  }
   for (const [p, q] of checks) {
     if (Math.abs(p) < 1e-9) {
       if (q < 0) return false;
@@ -89,6 +93,35 @@ export class SoundTraversalEngine {
     this.maxRecentEntries = opts.maxRecentEntries ?? DEFAULT_MAX_RECENT_HEARD;
   }
 
+  propagateSceneReply(
+    speaker: SceneCharacterPosition,
+    spokenText: string,
+    characters: SceneCharacterPosition[],
+    wallOccluders: WallOccluder[],
+    timestamp: Date,
+  ): string[] {
+    const heardByIds: string[] = [];
+    for (const listener of characters) {
+      if (listener.id === speaker.id || !listener.active ||
+          listener.blockedFromIds?.includes(speaker.id) || speaker.blockedFromIds?.includes(listener.id)) continue;
+      if (isCharacterAcousticallyBlocked(speaker.position, listener, wallOccluders)) continue;
+      const distance = distance3D(speaker.position, listener.position);
+      if (distance >= this.radiusMeters) continue;
+      heardByIds.push(listener.id);
+      this.appendHeardEntry(listener.id, {
+        timestampIso: timestamp.toISOString(),
+        clockTime: formatClockTime(timestamp),
+        speaker: "npc",
+        speakerName: speaker.name,
+        addressedToId: "user",
+        addressedToName: "Player",
+        text: spokenText,
+        distanceMeters: Number(distance.toFixed(2)),
+      });
+    }
+    return heardByIds;
+  }
+
   getRadiusMeters(): number {
     return this.radiusMeters;
   }
@@ -117,9 +150,10 @@ export class SoundTraversalEngine {
       if (!c.active) continue;
       const d = distance3D(userPos, c.position);
       const blocked = isCharacterAcousticallyBlocked(userPos, c, wallOccluders);
-      distances[c.id] = Number(d.toFixed(2));
+      distances[c.id] = d;
       blockedById[c.id] = blocked;
-      if (!blocked && d < maxAddressDistanceMeters && d < bestDist) {
+      if (!blocked && d < maxAddressDistanceMeters &&
+          (d < bestDist || (d === bestDist && best && c.id < best.id))) {
         best = c;
         bestDist = d;
       }
@@ -127,7 +161,7 @@ export class SoundTraversalEngine {
 
     return {
       target: best,
-      distanceMeters: best ? Number(bestDist.toFixed(2)) : null,
+      distanceMeters: best ? bestDist : null,
       distances,
       blockedById,
     };
@@ -142,7 +176,7 @@ export class SoundTraversalEngine {
     userText: string;
     characters: SceneCharacterPosition[];
     wallOccluders?: WallOccluder[];
-    explicitTargetId?: string;
+    phoneRecipient?: { id: string; name: string };
     timestamp?: Date;
   }): SoundTraversalResult {
     const text = params.userText.trim();
@@ -154,13 +188,7 @@ export class SoundTraversalEngine {
       occluders,
     );
 
-    const explicitCandidate = params.explicitTargetId
-      ? params.characters.find((c) => c.active && c.id === params.explicitTargetId)
-      : undefined;
-    const addressed =
-      explicitCandidate && !blockedById[explicitCandidate.id] && (distances[explicitCandidate.id] ?? Infinity) < this.radiusMeters
-        ? explicitCandidate
-        : target;
+    const addressed = params.phoneRecipient ? null : target;
 
     const heardByIds: string[] = [];
     const ignoredOutOfRangeIds: string[] = [];
@@ -186,7 +214,7 @@ export class SoundTraversalEngine {
     const timestampIso = now.toISOString();
 
     for (const c of params.characters) {
-      if (!c.active) continue;
+      if (!c.active || c.id === params.phoneRecipient?.id) continue;
       const d = distances[c.id] ?? distance3D(params.userPos, c.position);
       const blocked = blockedById[c.id] ?? isCharacterAcousticallyBlocked(params.userPos, c, occluders);
       if (blocked) {
@@ -199,8 +227,8 @@ export class SoundTraversalEngine {
           timestampIso,
           clockTime,
           speaker: "user",
-          addressedToId: addressed?.id ?? "nearby_air",
-          addressedToName: addressed?.name ?? "nobody in particular",
+          addressedToId: params.phoneRecipient?.id ?? addressed?.id ?? "nearby_air",
+          addressedToName: params.phoneRecipient ? `${params.phoneRecipient.name} (on phone)` : addressed?.name ?? "nobody in particular",
           text,
           distanceMeters: Number(d.toFixed(2)),
         });
@@ -211,7 +239,7 @@ export class SoundTraversalEngine {
 
     return {
       addressedTarget: addressed,
-      addressedDistanceMeters: addressed ? distances[addressed.id] ?? distanceMeters : null,
+      addressedDistanceMeters: addressed ? distanceMeters : null,
       heardByIds,
       ignoredOutOfRangeIds,
       ignoredBlockedIds,
@@ -268,7 +296,7 @@ export class SoundTraversalEngine {
     if (mem.recentEntries.length > this.maxRecentEntries) {
       const evicted = mem.recentEntries.shift()!;
       const shortSnippet = evicted.text.length > 70 ? `${evicted.text.slice(0, 67)}...` : evicted.text;
-      const line = `[${evicted.clockTime}] to ${evicted.addressedToName}: "${shortSnippet}"`;
+      const line = `[${evicted.clockTime}] ${evicted.speakerName ?? "Player"} to ${evicted.addressedToName}: "${shortSnippet}"`;
       mem.rollingDigest = mem.rollingDigest
         ? `${mem.rollingDigest}; ${line}`.slice(-600)
         : line;
