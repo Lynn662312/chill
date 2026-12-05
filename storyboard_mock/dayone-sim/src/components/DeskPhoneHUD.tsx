@@ -160,7 +160,7 @@ export function DeskPhoneHUD({
                 className="w-full bg-transparent font-mono text-lg tracking-widest text-sky-100 placeholder:text-sky-300/35 focus:outline-none select-text"
               />
               <p className="text-[10px] text-sky-300/60">
-                Numbers are on your laptop and in the handbook
+                Call list is on your laptop. Apex Agency's number is in the handbook.
               </p>
             </form>
           )}
@@ -180,6 +180,7 @@ export function DeskPhoneHUD({
           <button
             type="button"
             disabled={!activeCallLabel}
+            aria-pressed={muted}
             onClick={() => setMuted((v) => !v)}
             className={`py-1.5 rounded-lg border text-[10px] flex flex-col items-center gap-0.5 cursor-pointer disabled:opacity-35 ${
               muted
@@ -193,6 +194,7 @@ export function DeskPhoneHUD({
           <button
             type="button"
             disabled={!activeCallLabel}
+            aria-pressed={onHold}
             onClick={() => setOnHold((v) => !v)}
             className={`py-1.5 rounded-lg border text-[10px] flex flex-col items-center gap-0.5 cursor-pointer disabled:opacity-35 ${
               onHold
@@ -205,6 +207,7 @@ export function DeskPhoneHUD({
           </button>
           <button
             type="button"
+            aria-pressed={speakerOn}
             onClick={() => setSpeakerOn((v) => !v)}
             className={`py-1.5 rounded-lg border text-[10px] flex flex-col items-center gap-0.5 cursor-pointer ${
               speakerOn

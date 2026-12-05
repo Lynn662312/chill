@@ -6,7 +6,7 @@ import { readMemory, validSpace } from './validation.ts';
 import { computeActivityMetrics, createZeroActivityReport, GROUND_TRUTH_REQUIREMENTS, getActiveCharacterList,
   normalizeEvaluationReport, simplifySpokenText } from './src/logic/simulationRules.ts';
 import { fallbackNpc, fallbackMeeting, deterministicEvaluation, guardNpcOutcome, scriptedPhoneResponse } from './src/logic/fallbacks.ts';
-import { selectConversationTarget, memoryForConversation, WALK_CLOSER, type SpatialNpc } from './src/logic/conversationRouting.ts';
+import { selectConversationTarget, memoryForConversation, WALK_CLOSER } from './src/logic/conversationRouting.ts';
 import type { CharacterId, NpcResponsePayload } from './src/types/simulation.ts';
 
 export interface ApiOptions { env?: NodeJS.ProcessEnv; provider?: AIProvider }
@@ -27,35 +27,41 @@ export function simulationApi(options: ApiOptions = {}) {
   router.post('/npc/respond', async (req, res) => {
     const body = req.body ?? {};
     const memory = readMemory(body.memory);
-    if (!memory || typeof body.characterId !== 'string' || (body.userMessage !== undefined && typeof body.userMessage !== 'string')) {
+    const hasSpace = ['space', 'userPos', 'npcs', 'wallOccluders'].some(key => Object.hasOwn(body, key));
+    const needsNamedTarget = body.channel === 'phone' || (!hasSpace && !body.userMessage);
+    if (!memory || (body.characterId === undefined ? needsNamedTarget : typeof body.characterId !== 'string')
+      || (body.userMessage !== undefined && typeof body.userMessage !== 'string')) {
       return res.status(400).json({ error: 'Valid characterId, userMessage and simulation memory are required.' });
     }
-    let id = body.characterId as CharacterId;
+    let id = body.characterId as CharacterId | undefined;
     const message = (body.userMessage ?? '').slice(0, 5000);
-    const phone = body.channel === 'phone' || id === 'agency' || id === 'customer_furniture' || /^lead_\d+$/.test(id);
-    const roster = getActiveCharacterList(memory.role);
+    if (body.channel !== undefined && body.channel !== 'phone' && body.channel !== 'desk') {
+      return res.status(400).json({ error: 'NPC conversations use the desk or phone channel.' });
+    }
+    const remoteId = id === 'agency' || id === 'customer_furniture' || memory.leads.some(lead => lead.id === id);
+    // Pre-spatial clients used the caller ID alone. An office request must never become a phone call.
+    const phone = body.channel === 'phone' || (body.channel === undefined && !hasSpace && remoteId);
+    const roster = new Set<CharacterId>(getActiveCharacterList(memory.role));
     let routing: NpcResponsePayload['routing'] = phone ? 'phone' : 'legacy';
-    const space = body.space ?? body;
-    if (!phone && (body.space !== undefined || space.userPos !== undefined || space.npcs !== undefined || space.wallOccluders !== undefined)) {
-      if (!validSpace(space)) return res.status(400).json({ error: 'Invalid conversation positions or wall bounds.' });
-      const target = selectConversationTarget({ ...space, npcs: space.npcs.filter((n: SpatialNpc) => roster.includes(n.id as any)) });
+    const space: unknown = body.space !== undefined ? body.space : body;
+    const trigger = typeof body.triggerEvent === 'string' ? body.triggerEvent.slice(0, 100) : '';
+    const playerInitiated = Boolean(message.trim()) || trigger === 'player_clicked_character' || trigger === 'analyst_client_followup_visit';
+    if (!phone && (hasSpace || playerInitiated)) {
+      if (hasSpace && !validSpace(space)) return res.status(400).json({ error: 'Invalid conversation positions or wall bounds.' });
+      const target = validSpace(space) ? selectConversationTarget({ ...space, npcs: space.npcs.filter(npc => roster.has(npc.id)) }) : null;
       if (!target) return res.json({ spokenResponse: WALK_CLOSER, action: 'stay', emotion: 'neutral', routing: 'walk_closer' });
       id = target.id;
       routing = 'selected';
     }
-    const allowed = phone
-      ? id === 'agency' || id === 'customer_furniture' || memory.leads.some(l => l.id === id)
-      : roster.includes(id as any);
-    if (!allowed) return res.status(400).json({ error: 'This character is not active in this role or channel.' });
+    if (!id || !(phone ? remoteId : roster.has(id))) return res.status(400).json({ error: 'This character is not active in this role or channel.' });
     const scripted = phone ? scriptedPhoneResponse(id, message, memory) : null;
     if (scripted) return res.json({ ...scripted, targetId: id, routing });
-    const trigger = typeof body.triggerEvent === 'string' ? body.triggerEvent.slice(0, 100) : '';
     const waited = Number.isFinite(body.visitorWaitSeconds) ? Math.max(0, body.visitorWaitSeconds) : 0;
     let payload: NpcResponsePayload;
     let fallback = false;
     try {
       payload = await generate({ contents: message ? `The student says: ${JSON.stringify(message)}` : `Start the ${trigger || 'greeting'} interaction.`,
-        systemInstruction: buildNpcSystemInstruction(id, memoryForConversation(memory, id), trigger, waited),
+        systemInstruction: buildNpcSystemInstruction(id, memoryForConversation(memory, id, phone ? 'phone' : 'desk'), trigger, waited),
         schemaName: 'npc_reply', responseSchema: npcResponseSchema }) as unknown as NpcResponsePayload;
     } catch {
       fallback = true;

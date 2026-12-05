@@ -124,7 +124,8 @@ export function AndroidPhone({
   const meetingSS = String(remainingMeetingSec % 60).padStart(2, '0');
 
   const clockLabel = useMemo(() => {
-    const baseMin = 9 * 60 + 5 + Math.floor(memory.elapsedSeconds / 60);
+    // The shift starts at 9:00, so the 20-minute meeting lands at 9:20 as every message says.
+    const baseMin = 9 * 60 + Math.floor(memory.elapsedSeconds / 60);
     const h = Math.floor(baseMin / 60);
     const m = String(baseMin % 60).padStart(2, '0');
     return `${h}:${m}`;
@@ -139,14 +140,14 @@ export function AndroidPhone({
           memory.role === 'sales'
             ? 'Morning, welcome on board. Use the mic on calls, or enable typing in Notes. Bring your laptop to the glass meeting room for the pitch at 9:20.'
             : 'Morning, welcome on board. Alex left client_requests.txt on your laptop. Put your plan in notes.txt, then bring your laptop to the glass meeting room at 9:20.',
-        time: '9:02 AM',
+        time: '8:58 AM',
       },
     ];
     if (memory.agencyDirectoryUnlocked) {
       elenaMsgs.push({
         id: 'e2',
         sender: 'them',
-        text: 'Good, you got Batch 2 from Apex. It is in the Phone List on your laptop now.',
+        text: "Good, you got Batch 2 from Apex. It's in the phone list on your laptop now.",
         time: clockLabel,
       });
     }
@@ -159,7 +160,7 @@ export function AndroidPhone({
           memory.walkInsBooked.cafe ? 'Marcus from the cafe' : '',
         ]
           .filter(Boolean)
-          .join(' and ')} coming over. Don't keep them waiting ah.`,
+          .join(' and ')} ${memory.walkInsBooked.bakery && memory.walkInsBooked.cafe ? 'are' : 'is'} coming over. Don't keep them waiting ah.`,
         time: clockLabel,
       });
     }
@@ -170,9 +171,9 @@ export function AndroidPhone({
         sender: 'them',
         text:
           memory.role === 'sales'
-            ? 'Good luck with Batch 1 bro. Half of them don\'t pick up, the other half scold you.'
+            ? "Good luck with Batch 1! Half of them won't pick up, and the other half will scold you."
             : 'Put the 3 client requests in client_requests.txt on your laptop. Wait till you read about Mochi the cat and the 3-metre sofa haha.',
-        time: '9:04 AM',
+        time: '8:59 AM',
       },
     ];
 

@@ -11,6 +11,7 @@ export function HandbookModal({ role, tasks, onClose }: HandbookModalProps) {
   return (
     <div
       role="dialog"
+      aria-modal="true"
       aria-label="Handbook"
       className="fixed inset-0 z-50 bg-stone-950/70 flex items-center justify-center p-4"
     >
@@ -36,6 +37,7 @@ export function HandbookModal({ role, tasks, onClose }: HandbookModalProps) {
             type="button"
             onClick={onClose}
             aria-label="Close handbook"
+            autoFocus
             className="text-stone-500 hover:text-stone-900 p-1 cursor-pointer"
           >
             <X className="w-5 h-5" />
@@ -81,7 +83,7 @@ export function HandbookModal({ role, tasks, onClose }: HandbookModalProps) {
               </p>
             )}
             <p>
-              <strong className="text-stone-950">Meeting in 20 min:</strong> bring my laptop to the glass meeting room
+              <strong className="text-stone-950">Meeting in 20 min:</strong> carry my laptop to the glass meeting room, set it on the table and plug in the HDMI cable
             </p>
           </div>
 

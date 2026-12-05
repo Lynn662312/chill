@@ -42,6 +42,12 @@ export function CareerSelect({ onSelectRole }: CareerSelectProps) {
             Become a Product Analyst
           </button>
         </div>
+
+        <p className="text-center text-[13px] leading-relaxed text-white/90 drop-shadow-[0_1px_4px_rgba(0,0,0,0.6)]">
+          Walk with W A S D or the arrow keys, drag to look around and press V to switch view.
+          <br />
+          Walk up to something and click it to use it. Esc puts it down again.
+        </p>
       </div>
     </main>
   );

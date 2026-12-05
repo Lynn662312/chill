@@ -98,6 +98,8 @@ interface CustomFile {
   content: string;
   modified: string;
   readOnly?: boolean;
+  // Where a deleted file came from, so Restore puts it back there.
+  restoreTo?: 'Desktop' | 'Documents' | 'Company Shared (Z:)';
 }
 
 const WALLPAPERS = [
@@ -524,13 +526,13 @@ export function WindowsOS({
 
   const handleDeleteCustomFile = (id: string) => {
     setCustomFiles((prev) =>
-      prev.map((f) => (f.id === id ? { ...f, folder: 'Recycle Bin' } : f))
+      prev.map((f) => (f.id === id && f.folder !== 'Recycle Bin' ? { ...f, folder: 'Recycle Bin', restoreTo: f.folder } : f))
     );
   };
 
   const handleRestoreCustomFile = (id: string) => {
     setCustomFiles((prev) =>
-      prev.map((f) => (f.id === id ? { ...f, folder: 'Desktop' } : f))
+      prev.map((f) => (f.id === id ? { ...f, folder: f.restoreTo ?? 'Desktop', restoreTo: undefined } : f))
     );
   };
 
@@ -589,7 +591,7 @@ export function WindowsOS({
           className="fixed top-5 right-6 px-3.5 py-2 rounded-lg bg-black/40 hover:bg-black/60 border border-white/15 text-xs font-medium flex items-center gap-1.5 cursor-pointer"
         >
           <X className="w-3.5 h-3.5" />
-          <span>Close laptop</span>
+          <span>{pcId === 'desk' ? 'Close laptop' : 'Step away from PC'}</span>
         </button>
 
         <div className="w-full max-w-sm px-6 text-center space-y-5">
@@ -1812,7 +1814,7 @@ export function WindowsOS({
           className="px-3 py-1 rounded-full bg-white/10 hover:bg-white/20 text-xs font-medium flex items-center gap-1.5 cursor-pointer"
         >
           <X className="w-3.5 h-3.5" />
-          <span>Close laptop</span>
+          <span>{pcId === 'desk' ? 'Close laptop' : 'Step away from PC'}</span>
         </button>
       </div>
 

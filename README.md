@@ -1,56 +1,98 @@
-# CareerSim
+# careersim
 
-Start the integrated game from `storyboard_mock/dayone-sim`. Its existing career chooser opens the Sales office or the Product Manager studio and runs the corresponding Day One mission. [Setup and controls](storyboard_mock/dayone-sim/README.md)
+CareerSim is a browser-based 3D career simulation where learners experience a realistic first workday as a Sales Executive or Product Analyst before choosing a course or career.
 
-- `3d_assets/` contains Hi3D source art. The game loads the optimized models in `background/public/models/`.
-- `ai/` is reserved for the character work.
-- `storyboard_mock/dayone-sim/` contains the career chooser, gameplay, office tools and simulation server.
-- `background/` contains the shared office and Sales assets. `background/product-manager/` contains the Product Manager workplace.
+## 1. Project structure
 
-[Production spec](PRODUCTION_SPEC.md) · [Storyline](STORYLINE.md) · [Asset checklist](doc/Asset_Requirements_Audit.md)
+- `storyboard_mock/dayone-sim/` — main React, Three.js and Express application: role selection, 3D office, devices, simulated laptop/phone interfaces, NPC conversations, scoring and debrief.
+- `background/` — shared office layouts, collision data, 3D asset preparation tools, runtime models and scene smoke tests.
+- `ai/` — character assets, persona/brain experiments, voice/TTS integration work and AI service prototypes. Contracts must be verified before connecting it to the main app.
+- `doc/` — product proposal, production specification, asset audits, integration notes and verification reports.
+- `3d_assets/` — source 3D artwork and Hi3D-generated files used during asset preparation.
 
-## Run the main game
+## 2. Run locally and configure API keys
 
-The React storyboard is the entry point for both careers. Use Node.js 24, Git, and Git LFS. For a new checkout run the following in PowerShell.
+Requirements: Node.js 24, Git and Git LFS.
 
 ```powershell
 git lfs install
-git clone --branch 3d-game https://github.com/Lynn662312/chill.git
-cd chill
+git clone --branch 3d-game https://github.com/Lynn662312/chill.git careersim
+cd careersim
 git lfs pull --include="background/public/models/**"
 cd storyboard_mock/dayone-sim
 npm.cmd install
-```
-
-Create the local server settings once. If you already have a .env file in this folder, edit that file.
-
-```powershell
 if (!(Test-Path .env)) { Copy-Item .env.example .env }
 notepad .env
 ```
 
-Choose `AI_PROVIDER=gemini` or `AI_PROVIDER=openai`. For Gemini, set `GEMINI_API_KEY` and `GEMINI_MODEL` to a model enabled for your project. For OpenAI, set `OPENAI_API_KEY` and optionally `OPENAI_MODEL` (default `gpt-5.4-mini`). All provider calls stay on the Express server. Missing keys, missing Gemini model or provider failures use scripted dialogue and deterministic scoring. Microphone and playback still use browser speech services. Keep `.env` local; see the [backend setup and test guide](storyboard_mock/dayone-sim/README.md).
+Set provider credentials only in the server-side `.env` file. Never use `VITE_*` variables for secrets.
 
-From an existing installation on this computer, start the game with these commands.
+```dotenv
+AI_PROVIDER=gemini
+GEMINI_API_KEY=your_gemini_key
+GEMINI_MODEL=your_enabled_gemini_model
+
+# Optional alternative provider
+OPENAI_API_KEY=
+OPENAI_MODEL=gpt-5.4-mini
+
+# Optional voice service; keep the key local and rotate exposed keys
+ELEVENLABS_API_KEY=
+PORT=3000
+```
+
+Start the application:
 
 ```powershell
-cd C:\Users\User\myProject\careerSim\chill\storyboard_mock\dayone-sim
 npm.cmd run dev
 ```
 
-Open [the career chooser](http://localhost:3000). **Become a Sales** starts on the Sales floor. **Become a Product Analyst** starts in the Product Manager studio. Move with WASD or the arrow keys, drag to look, and press V to change view. Click the handbook for the PC passwords. Both roles can use the desk phone, Android phone, synced notes and Windows laptop. Carry the laptop to the glass meeting room and click the HDMI cable to present.
+Open [http://localhost:3000](http://localhost:3000). Check [http://localhost:3000/api/health](http://localhost:3000/api/health) for provider status without exposing secrets.
 
-## Run a production build
-
-Use a Node host that can run Express. Check out the entire repository and download its runtime models with Git LFS before building. Run the install, build and start commands from `storyboard_mock/dayone-sim`. Set `NODE_ENV=production` and supply the selected provider settings as server secrets. The server listens on `PORT`, or 3000 locally. Keep the server TypeScript modules and `src/logic/` alongside `dist/`; deploy the entire server project, not just the browser build.
+Useful commands:
 
 ```powershell
-npm.cmd install --include=dev
+npm.cmd test
+npm.cmd run lint
 npm.cmd run build
-$env:NODE_ENV = "production"
-npm.cmd start
+npm.cmd run test:playthrough
+npm.cmd run test:browser-state
+npm.cmd run test:gemini-live
 ```
 
-On macOS, Linux and most deployment dashboards, use `npm` in place of `npm.cmd`. Check [API health](http://localhost:3000/api/health) for the active `provider`, `hasApiKey`, `hasModel` and boolean `keyAvailability`. It never returns keys or backend URLs. Saving `.env` changes takes effect after a server restart.
+If an AI provider is unavailable, the app uses scripted dialogue and deterministic scoring so the simulation remains playable.
 
-The [asset audit](doc/Asset_Requirements_Audit.md#8-integrated-game-asset-checklist) records what is playable and which character assets are pending. The [standalone Sales demo](http://127.0.0.1:5180/sales.html) is the design reference when its own dev server is running.
+## 3. Supported and used technology
+
+- React and TypeScript for the application UI and simulation state.
+- Three.js for the 3D office, camera, collision, props, characters and movement.
+- Vite for the frontend build and development server.
+- Node.js and Express for server-side provider calls and simulation APIs.
+- Gemini and OpenAI for optional server-side NPC dialogue, meeting questions and debrief wording.
+- Browser speech recognition and speech synthesis, with optional ElevenLabs integration for higher-quality TTS.
+- glTF/GLB assets for runtime 3D models.
+- **Hi3D is used for 3D asset generation** and office/prop preparation.
+
+## 4. Expansion and future impact
+
+CareerSim is designed as a reusable simulation platform. New career modules can reuse the same office, device system, event engine, scoring safeguards and debrief while adding new roles, tasks, files, customers and workplace decisions.
+
+Future versions will add more career simulations, richer face-expression-aware context, better character animation, more realistic voice conversations and practitioner-reviewed workplace scenarios.
+
+The intended impact is:
+
+- Secondary-school students can experience a career before choosing a course.
+- University students can practise hands-on job tasks instead of relying only on lectures.
+- Companies can let people experience workflows and job tasks without requiring physical attendance.
+- Educators and employers can review deterministic learning evidence without treating the simulation as a hiring test.
+
+## 5. Special thanks
+
+Special thanks to:
+
+- **Hi3D** for 3D asset generation and workplace visualization support.
+- **ElevenLabs** for voice and text-to-speech experimentation.
+- The Gemini and OpenAI platform teams for server-side AI provider tooling.
+- The project teammates and reviewers who tested the office flow, dialogue, devices and career scenarios.
+
+See the [project proposal](doc/CareerSim_Project_Proposal.md), [production specification](PRODUCTION_SPEC.md), [asset audit](doc/Asset_Requirements_Audit.md), and [backend verification report](doc/Backend_Verification_Report.md) for detailed requirements and current limitations.

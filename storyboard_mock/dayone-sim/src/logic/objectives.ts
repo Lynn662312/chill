@@ -14,6 +14,7 @@ export type ObjectiveTarget =
   | 'side_pc'
   | 'hdmi_connector'
   | 'meeting_table'
+  | 'meeting_laptop'
   | `npc:${SceneCharacterId}`;
 
 export interface Objective {
@@ -26,6 +27,9 @@ export interface Objective {
 export interface ObjectiveInput {
   memory: SimulationMemory;
   hdmiStage: HdmiStage;
+  // The laptop sits on the meeting table but the cable is not plugged in yet (scene-only state;
+  // memory.laptopState stays 'carrying' until the cable goes in).
+  laptopPlaced?: boolean;
   // A walk-in customer currently sitting at the player's desk, if any.
   visitorAtDesk: SceneCharacterId | null;
 }
@@ -45,22 +49,31 @@ export function charactersSpokenTo(memory: SimulationMemory): Set<string> {
   return spoken;
 }
 
-function meetingObjective(memory: SimulationMemory, hdmiStage: HdmiStage): Objective {
+function meetingObjective(memory: SimulationMemory, hdmiStage: HdmiStage, laptopPlaced: boolean): Objective {
   if (memory.laptopState === 'meeting_table') {
-    return memory.meetingExchangeCount >= 1
-      ? { id: 'wrap_up', title: 'Wrap up your day', detail: 'Press End Day when you are ready for your score.', target: null }
-      : { id: 'pitch', title: 'Pitch to Boss Richard', detail: 'Press Start pitch, then talk through your slides.', target: 'npc:boss' };
+    if (memory.meetingExchangeCount >= 1) {
+      return { id: 'wrap_up', title: 'Wrap up your day', detail: 'Press End Day when you are ready for your score.', target: null };
+    }
+    return { id: 'pitch', title: 'Pitch to Boss Richard', target: 'npc:boss',
+      detail: memory.meetingStarted
+        ? 'Talk through your slides. Tap Speak, or choose Type instead.'
+        : 'Press Start pitch, then talk through your slides.' };
   }
   if (memory.laptopState === 'desk') {
     return { id: 'carry_laptop', title: 'Bring your laptop to the meeting room',
       detail: 'Open your laptop and choose Carry laptop.', target: 'laptop' };
   }
+  // Carrying, or already set down on the table: the cable and the laptop can be handled in either order.
   if (hdmiStage !== 'held') {
     return { id: 'take_hdmi', title: 'Pick up the HDMI cable',
-      detail: 'It lies on the meeting table, plugged into the screen hub.', target: 'hdmi_connector' };
+      detail: 'The loose end lies on the meeting table. The other end stays in the screen hub.', target: 'hdmi_connector' };
+  }
+  if (!laptopPlaced) {
+    return { id: 'place_laptop', title: 'Set your laptop on the table',
+      detail: 'Click the meeting table next to the hub.', target: 'meeting_table' };
   }
   return { id: 'plug_hdmi', title: 'Plug the cable into your laptop',
-    detail: 'Click the meeting table to set your laptop down and plug in.', target: 'meeting_table' };
+    detail: 'Click your laptop on the table to plug the cable in.', target: 'meeting_laptop' };
 }
 
 function salesObjective(memory: SimulationMemory, visitorAtDesk: SceneCharacterId | null): Objective | null {
@@ -106,7 +119,7 @@ function analystObjective(memory: SimulationMemory): Objective | null {
   return null;
 }
 
-export function getActiveObjective({ memory, hdmiStage, visitorAtDesk }: ObjectiveInput): Objective {
+export function getActiveObjective({ memory, hdmiStage, visitorAtDesk, laptopPlaced = false }: ObjectiveInput): Objective {
   if (!memory.handbookOpened) {
     return { id: 'read_handbook', title: 'Read the handbook on your desk',
       detail: 'Your laptop password is inside.', target: 'handbook' };
@@ -119,5 +132,5 @@ export function getActiveObjective({ memory, hdmiStage, visitorAtDesk }: Objecti
   // Close to the meeting, or once the laptop leaves the desk, the meeting comes first.
   const meetingSoon = memory.elapsedSeconds >= MEETING_DEADLINE_SECONDS - 120;
   if (roleStep && !meetingSoon && memory.laptopState === 'desk' && !memory.meetingStarted) return roleStep;
-  return meetingObjective(memory, hdmiStage);
+  return meetingObjective(memory, hdmiStage, laptopPlaced);
 }

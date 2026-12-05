@@ -1,9 +1,7 @@
-// Reach and hearing rules for the 3D office. Pure functions so the scene, the HUD
-// and the tests share one definition of "close enough".
+// Physical reach for office devices. Speech uses the shared conversation router.
 
 export const INTERACTION_RANGE_M = 2.2;
-// Speech carries a little further than an arm's reach, but not across the floor.
-export const HEARING_RANGE_M = 4.5;
+export { HEARING_RANGE_M } from './conversationRouting.ts';
 // The HDMI cable stays plugged into the hub; its loose end cannot leave the table area.
 export const HDMI_CABLE_REACH_M = 2.4;
 

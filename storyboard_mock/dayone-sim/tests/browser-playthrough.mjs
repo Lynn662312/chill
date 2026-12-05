@@ -2,7 +2,7 @@
 // This checks state/accessibility, while background/tools/dayone-playthrough.mjs checks physical 3D navigation.
 import assert from 'node:assert/strict';
 import { launch } from '../../../background/tools/browser.mjs';
-import { createInitialLeads, computeActivityMetrics } from '../src/logic/simulationRules.ts';
+import { createInitialLeads, createInitialMemory, computeActivityMetrics } from '../src/logic/simulationRules.ts';
 
 const base = process.env.SHIFT_URL || 'http://127.0.0.1:3000';
 const browser = await launch();
@@ -69,6 +69,21 @@ async function finish() {
   assert.equal(Number(await page.getByTestId('overall-score').innerText()), report.overallScore);
   return { memory, report };
 }
+function assertFreshShift({ memory, report }, role, previous) {
+  const fresh = createInitialMemory(role, memory.startedAt);
+  assert.notEqual(memory.startedAt, previous.startedAt);
+  assert.equal(report.overallScore, 0);
+  assert.ok(Object.values(report.breakdown).every(score => score === 0));
+  // A new shift can already have received its own scheduled greeting.
+  for (const entry of memory.dialogueLog) {
+    assert.equal(entry.channel, 'desk'); assert.notEqual(entry.speaker, 'student');
+    assert.ok(!previous.dialogueLog.some(old => old.id === entry.id));
+  }
+  for (const field of Object.keys(fresh)) {
+    if (!['elapsedSeconds', 'visitedBy', 'dialogueLog'].includes(field)) assert.deepEqual(memory[field], fresh[field], field);
+  }
+  assert.equal(memory.visitedBy.customer_handicraft, false); assert.equal(memory.visitedBy.customer_cafe, false);
+}
 try {
   await page.goto(base);
   await button('Become a Sales').click();
@@ -109,8 +124,9 @@ try {
   assert.ok(await page.getByRole('region', {name:'Learn cards'}).getByRole('link').count());
   console.log('PASS Sales UI: typed rejection, agency, CRM, notes, events, debrief, reflection and journal export.');
 
-  await button('Try Product Analyst next').click();
-  assert.equal(await notes(), '');
+  await button('Try another role (Product Analyst)').click();
+  assertFreshShift(await finish(), 'analyst', sales.memory);
+  await button('Play again').click();
   await laptop();
   await button('client_requests.txt').dblclick();
   await page.getByRole('button', {name:/^Close Notepad/}).click();
@@ -131,10 +147,9 @@ try {
   assert.equal(analyst.memory.reflection, null);
   await button('Play again').click();
   const idle = await finish();
-  assert.equal(idle.report.overallScore, 0);
-  assert.deepEqual(idle.memory.eventLog, []);
-  assert.equal(idle.memory.notes, '');
-  assert.equal(idle.memory.reflection, null);
+  assertFreshShift(idle, 'analyst', analyst.memory);
+  await button('Try another role (Sales Executive)').click();
+  assertFreshShift(await finish(), 'sales', idle.memory);
   assert.deepEqual(errors, []);
   console.log('PASS Product Analyst UI: requests, plan, notes, learning cards, debrief, clean role switch and zero-activity retry.');
 } finally { await browser.close(); }

@@ -99,7 +99,8 @@ export function buildMissionProps(scene: THREE.Scene, renderer: THREE.WebGLRende
   const hubPortLocal = new THREE.Vector3(.32,.017,0);
   const meetingLaptopGroup=laptop(conference,[0,.003,.36]);
   meetingLaptopGroup.visible=false;
-  prop(meetingLaptopGroup,'hdmi-connected',[0,0,0]);
+  // The plugged-in cable only shows once the connector is in the laptop's port.
+  const meetingConnectedCable = prop(meetingLaptopGroup,'hdmi-connected',[0,0,0]);
   const meetingLaptopHit = hit(meetingLaptopGroup,[0,.18,-.02],[.56,.38,.42],'pc_desk','Your laptop');
   // Port light beside the plug: glows green once the cable is in.
   const portGlowMat = new THREE.MeshStandardMaterial({color:0x10b981, emissive:0x10b981, emissiveIntensity:0});
@@ -110,6 +111,7 @@ export function buildMissionProps(scene: THREE.Scene, renderer: THREE.WebGLRende
   const meetingTableHit = hit(conference,[0,.06,.36],[.52,.12,.42],'meeting_table','Meeting table');
   meetingTableHit.visible = false;
   const carriedLaptop = laptop(scene,[0,0,0],true);
+  carriedLaptop.name = 'carried_laptop';
   carriedLaptop.visible=false;
 
   // Cable in hand: a sagging tube from the hub port to the connector the player holds.
@@ -125,6 +127,7 @@ export function buildMissionProps(scene: THREE.Scene, renderer: THREE.WebGLRende
   plugTip.position.z = .03;
   heldPlug.add(plugBody, plugTip);
   heldPlug.visible = false;
+  heldPlug.name = 'held_hdmi_plug';
   scene.add(heldPlug);
   const cableStart = new THREE.Vector3();
   const cableCurve = new THREE.CatmullRomCurve3([0,1,2,3,4].map(() => new THREE.Vector3()));
@@ -216,7 +219,7 @@ export function buildMissionProps(scene: THREE.Scene, renderer: THREE.WebGLRende
     const faces = [-0.248, 0.624].map(x => {
       const face = new THREE.Mesh<THREE.PlaneGeometry, THREE.Material>(screenFace, mat);
       face.position.set(x, 1.231, -0.393);
-      face.userData = { interactType: target, label: target === 'pc_desk' ? 'Work laptop' : "Sales Alex's PC" };
+      face.userData = { interactType: target, label: target === 'pc_desk' ? 'Desk monitor' : "Sales Alex's PC" };
       stand.add(face);
       interactables.push(face);
       return face;
@@ -240,7 +243,7 @@ export function buildMissionProps(scene: THREE.Scene, renderer: THREE.WebGLRende
     mobile_phone: mobileHit, phone: phoneHit, handbook: handbookHit,
     meeting_hdmi: meetingHdmiHitProxy, meeting_table: meetingTableHit, pc_colleague: sideFaces[0],
   };
-  return { interactables, anchors, deskLaptopGroup, meetingLaptopGroup, carriedLaptop, deskDockHitProxy,
+  return { interactables, anchors, deskLaptopGroup, meetingLaptopGroup, meetingConnectedCable, meetingLaptopHit, carriedLaptop, deskDockHitProxy,
     smartphone: mobile, meetingTableHit, portGlowMat, hubPortWorld, setHeldCable, objectiveStar,
     meetingHdmiLooseGroup, meetingHdmiLedMat, meetingHdmiHitProxy, deskMonitorCanvas, deskMonitorTexture,
     deskMonitorMat, sideMonitorCanvas, sideMonitorTexture, sideMonitorMat, phoneHandset, phoneLedMat,
@@ -249,7 +252,7 @@ export function buildMissionProps(scene: THREE.Scene, renderer: THREE.WebGLRende
       for (const face of deskFaces) {
         face.material = docked ? deskMonitorMat : blank;
         face.userData.interactType = docked ? 'pc_desk' : 'desk_dock';
-        face.userData.label = docked ? 'Work laptop' : 'Laptop dock';
+        face.userData.label = docked ? 'Desk monitor' : 'Laptop dock';
         face.userData.anchor = docked ? undefined : 'desk_dock';
       }
     },

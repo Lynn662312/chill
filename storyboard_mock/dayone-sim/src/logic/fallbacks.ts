@@ -1,5 +1,5 @@
 import type { CharacterId, NpcResponsePayload, SimulationMemory, EvaluationReport } from '../types/simulation.ts';
-import { computeActivityMetrics, createInitialSlides, createZeroActivityReport, detectAgencyUnlockIntent,
+import { authoredSlideText, computeActivityMetrics, createZeroActivityReport, detectAgencyUnlockIntent,
   detectWalkInConvinced, normalizeEvaluationReport, simplifySpokenText } from './simulationRules.ts';
 
 const reply = (spokenResponse: string, patch: Partial<NpcResponsePayload> = {}): NpcResponsePayload => ({
@@ -28,15 +28,17 @@ export function fallbackNpc(id: CharacterId, text: string, memory: SimulationMem
     ? reply('Sending you 25 more numbers now. Check your laptop!', { unlockDirectory: true, action: 'hang_up', emotion: 'pleased' })
     : reply('Apex Agency, Sarah speaking. Who is calling, and how can I help?');
   if (id === 'lead_29' || id === 'customer_handicraft') {
-    if (id === 'lead_29' && detectWalkInConvinced(text)) return reply('That sounds helpful, lah. I am walking over to your office now!',
+    if (memory.role === 'sales' && id === 'lead_29' && detectWalkInConvinced(text)) return reply("Okay lah, that sounds helpful. I'm walking over to your office now!",
       { scheduleWalkIn: 'bakery', leadOutcome: 'walk_in_booked', action: 'hang_up', emotion: 'pleased' });
-    if (trigger === 'waiting_too_long' || waited >= 18) return reply('Excuse me, I am still waiting here. My puffs are getting warm!', { emotion: 'impatient', action: 'cross_arms' });
-    return reply('I have 100 customers and RM 2,200 to spend. Can you help with posters, ads, and a simple website to sell my cakes?');
+    if (trigger === 'waiting_too_long' || waited >= 18) return reply("Excuse me ah, I'm still waiting here. My durian puffs are getting warm already!", { emotion: 'impatient', action: 'cross_arms' });
+    if (memory.role === 'analyst') return reply("Alex already has my bakery request. I've got about 100 regulars and RM 2,200 for posters, ads and a cake website I can update on my phone.");
+    return reply("I've got about 100 customers and RM 2,200 to spend. Can you help me with posters, ads and a simple website to sell my cakes?");
   }
   if (id === 'lead_37' || id === 'customer_cafe') {
-    if (id === 'lead_37' && detectWalkInConvinced(text)) return reply('Great, keep it simple. I am jogging over to your office now!',
+    if (memory.role === 'sales' && id === 'lead_37' && detectWalkInConvinced(text)) return reply("Great, you kept it short. I'm jogging over to your office now!",
       { scheduleWalkIn: 'cafe', leadOutcome: 'walk_in_booked', action: 'hang_up', emotion: 'pleased' });
-    if (trigger === 'waiting_too_long' || waited >= 16) return reply('Hey, I am still here. My cafe cannot wait all day!', { emotion: 'impatient', action: 'cross_arms' });
+    if (trigger === 'waiting_too_long' || waited >= 16) return reply("Hey, I'm still here, you know. My cafe can't wait all day!", { emotion: 'impatient', action: 'cross_arms' });
+    if (memory.role === 'analyst') return reply('About the cafe request I gave Alex, my till freezes when customers use the Wi-Fi. Can you sort that out and get the ordering app ready in six weeks for RM 5,000?');
     return reply('My Wi-Fi keeps dropping and the counter screen freezes. Fix the Wi-Fi, network gear and cafe app in six weeks, and my budget is RM 5,000.');
   }
   if (id === 'lead_44' || id === 'customer_furniture') return reply(
@@ -83,7 +85,7 @@ export function deterministicEvaluation(memory: SimulationMemory): EvaluationRep
   if (!m.hasAnyActivity) return createZeroActivityReport(memory.role);
   const work = [memory.notes, memory.salesSummaryReport, ...memory.crmEntries.map(c => c.requirements + ' ' + c.budgetOrTimeline),
     memory.techSpec.clientProblem, memory.techSpec.proposedSolution, memory.techSpec.coreFeatures, memory.techSpec.technicalRequirements,
-    ...memory.techSpec.slides.filter((s, i) => JSON.stringify(s) !== JSON.stringify(createInitialSlides()[i])).flatMap(s => s.bullets), ...memory.meetingTranscript].join(' ');
+    ...authoredSlideText(memory.techSpec.slides), ...memory.meetingTranscript].join(' ');
   const facts = [/100\s*(customers|regulars)/i, /2[,.]?200/, /5[,.]?000/, /six weeks|6\s*weeks/i,
     /posters?/i, /ads|advert/i, /wi-?fi/i, /network|routers?/i, /lift|sofa/i, /delivery/i];
   const evidence = facts.filter(re => re.test(work)).length;

@@ -14,7 +14,7 @@ import type {
   ViewMode,
 } from '../types/simulation';
 import { getActiveCharacterList } from '../logic/simulationRules';
-import type { ConversationSpace } from '../logic/conversationRouting';
+import { selectConversationTarget, wallBlocks, WALK_CLOSER, type ConversationSpace } from '../logic/conversationRouting';
 import {
   HDMI_CABLE_REACH_M,
   INTERACTION_RANGE_M,
@@ -53,6 +53,7 @@ export type SceneInteractTarget =
   | 'desk_dock'
   | 'meeting_hdmi'
   | 'meeting_table'
+  | 'meeting_laptop'
   | 'handbook'
   | 'phone'
   | 'mobile_phone'
@@ -92,6 +93,8 @@ interface OfficeViewportProps {
   sidePcScreen: PcScreenRenderState;
   board: BoardCard[];
   laptopState: LaptopState;
+  // Laptop set down on the meeting table but not plugged in yet.
+  laptopPlaced: boolean;
   hdmiStage: HdmiStage;
   smartphoneHeld: boolean;
   objective: Objective | null;
@@ -137,6 +140,7 @@ export function OfficeViewport({
   deskPcScreen,
   sidePcScreen,
   laptopState,
+  laptopPlaced,
   hdmiStage,
   smartphoneHeld,
   objective,
@@ -149,7 +153,7 @@ export function OfficeViewport({
   onHdmiDropped,
 }: OfficeViewportProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
-  const [hoverTip, setHoverTip] = useState<{ label: string; far: boolean; x: number; y: number } | null>(null);
+  const [hoverTip, setHoverTip] = useState<{ label: string; far: boolean; blocked: boolean; x: number; y: number } | null>(null);
   const [webglFallback, setWebglFallback] = useState(false);
   const [assetStatus, setAssetStatus] = useState<'loading' | 'ready' | 'partial'>('loading');
   const guideArrowRef = useRef<SVGSVGElement | null>(null);
@@ -166,6 +170,7 @@ export function OfficeViewport({
   const directivesRef = useRef(characterDirectives);
   const phoneActiveRef = useRef(phoneActive);
   const laptopStateRef = useRef<LaptopState>(laptopState);
+  const laptopPlacedRef = useRef(laptopPlaced);
   const hdmiStageRef = useRef<HdmiStage>(hdmiStage);
   const smartphoneHeldRef = useRef(smartphoneHeld);
   const objectiveRef = useRef<Objective | null>(objective);
@@ -193,6 +198,7 @@ export function OfficeViewport({
   directivesRef.current = characterDirectives;
   phoneActiveRef.current = phoneActive;
   laptopStateRef.current = laptopState;
+  laptopPlacedRef.current = laptopPlaced;
   hdmiStageRef.current = hdmiStage;
   smartphoneHeldRef.current = smartphoneHeld;
   objectiveRef.current = objective;
@@ -343,6 +349,8 @@ export function OfficeViewport({
     const activeIds = getActiveCharacterList(role);
     const rigs = new Map<SceneCharacterId, CharacterRig>();
     const lastLocations = new Map<SceneCharacterId, string>();
+    // NPCs sent away walk out through reception and only disappear once they get there.
+    const exiting = new Set<SceneCharacterId>();
     const customerStandby = (id: SceneCharacterId) =>
       id === 'customer_handicraft' ? waypoints.bakeryStandby : waypoints.cafeStandby;
 
@@ -375,29 +383,45 @@ export function OfficeViewport({
       object.getWorldPosition(scratch);
       return floorDistance(playerPos, scratch);
     };
+    const conversationSpace = (): ConversationSpace => ({
+      userPos: { x: playerPos.x, y: 1.5, z: playerPos.z },
+      npcs: [...rigs.values()].map(rig => ({
+        id: rig.id as SceneCharacterId,
+        position: { x: rig.root.position.x, y: rig.isSeated ? 1.15 : 1.5, z: rig.root.position.z },
+        active: rig.visibleInScene,
+        hidden: directivesRef.current[rig.id as SceneCharacterId].location === 'hidden' || !isVisible(rig.root),
+      })),
+      wallOccluders: occluders,
+    });
     worldRef.current = {
       distanceTo: target => anchorDistance(office.anchors[target]),
-      conversationSpace: () => ({
-        userPos: { x: playerPos.x, y: 1.5, z: playerPos.z },
-        npcs: [...rigs.values()].map(rig => ({
-          id: rig.id as SceneCharacterId,
-          position: { x: rig.root.position.x, y: rig.isSeated ? 1.15 : 1.5, z: rig.root.position.z },
-          active: rig.visibleInScene,
-        })),
-        wallOccluders: occluders,
-      }),
+      conversationSpace,
     };
 
+    // Glass partitions and walls stop your hand even when the thing behind them is close.
+    const eye = { x: 0, y: 1.5, z: 0 };
+    const reachBlocked = (x: number, y: number, z: number) => {
+      eye.x = playerPos.x; eye.z = playerPos.z;
+      const to = { x, y, z };
+      return occluders.some(wall => wallBlocks(eye, to, wall));
+    };
+    // Conversations use hearing distance. Picking up or using equipment requires physical reach.
     function describeTarget(object: THREE.Object3D) {
       const data = object.userData as { interactType?: string; characterId?: SceneCharacterId; label?: string; anchor?: string };
       if (data.interactType === 'character' && data.characterId) {
-        const rig = rigs.get(data.characterId)!;
-        const distance = floorDistance(playerPos, rig.root.position);
-        return { label: CHARACTER_APPEARANCES[data.characterId].name, distance, kind: 'talk' as const };
+        const listener = selectConversationTarget(conversationSpace());
+        const id = listener ? listener.id as SceneCharacterId : data.characterId;
+        return { label: CHARACTER_APPEARANCES[id].name, distance: floorDistance(playerPos, rigs.get(id)!.root.position),
+          blocked: false, far: !listener, kind: 'talk' as const };
       }
       const anchor = data.anchor ? office.anchors[data.anchor as ReachTarget] : object;
-      return { label: data.label || 'This', distance: anchorDistance(anchor), kind: 'use' as const };
+      const distance = anchorDistance(anchor);
+      const blocked = distance <= INTERACTION_RANGE_M && reachBlocked(scratch.x, scratch.y, scratch.z);
+      return { label: data.label || 'This', far: distance > INTERACTION_RANGE_M, distance, blocked,
+        kind: 'use' as const };
     }
+    const throughWallHint = (label: string) =>
+      `You can't reach ${label === 'This' ? 'that' : label} through the wall. Walk round through the door.`;
 
     let disposed = false;
     let furnished = false;
@@ -476,11 +500,10 @@ export function OfficeViewport({
 
       const hit = pickAt(e.clientX, e.clientY);
       if (hit) {
-        const { label, distance } = describeTarget(hit);
-        const far = distance > INTERACTION_RANGE_M;
-        renderer.domElement.style.cursor = far ? 'default' : 'pointer';
+        const { label, far, blocked } = describeTarget(hit);
+        renderer.domElement.style.cursor = far || blocked ? 'default' : 'pointer';
         lastHoverKey = label;
-        setHoverTip({ label, far, x: e.clientX, y: e.clientY });
+        setHoverTip({ label, far, blocked, x: e.clientX, y: e.clientY });
       } else {
         renderer.domElement.style.cursor = 'grab';
         if (lastHoverKey) {
@@ -501,10 +524,13 @@ export function OfficeViewport({
       const data = hit.userData as { interactType?: SceneInteractTarget | 'character'; characterId?: SceneCharacterId };
       const target = data.interactType === 'character' ? data.characterId : data.interactType;
       if (!target) return;
-      // Strict reach rule: nothing opens from across the room.
-      const { label, distance, kind } = describeTarget(hit);
-      if (distance > INTERACTION_RANGE_M) {
-        onBlockedRef.current(walkCloserHint(label, distance, kind));
+      const interaction = describeTarget(hit);
+      if (interaction.far) {
+        onBlockedRef.current(interaction.kind === 'talk' ? WALK_CLOSER : walkCloserHint(interaction.label, interaction.distance));
+        return;
+      }
+      if (interaction.blocked) {
+        onBlockedRef.current(throughWallHint(interaction.label));
         return;
       }
       onSelectRef.current(target);
@@ -571,10 +597,23 @@ export function OfficeViewport({
         if (prevLoc !== d.location) {
           lastLocations.set(id, d.location);
           if (d.location === 'hidden') {
-            rig.visibleInScene = false;
-            rig.waypoints = [];
+            const exit = waypoints.receptionDoor;
+            const start = collision.nearestFree(rig.root.position.x, rig.root.position.z, 0.22);
+            const end = collision.nearestFree(exit.x, exit.z, 0.22);
+            const route = prevLoc !== undefined && rig.visibleInScene
+              ? collision.findPath(start.x, start.z, end.x, end.z, 0.22) : null;
+            if (route) {
+              rig.waypoints = [new THREE.Vector3(start.x, 0, start.z), ...route.map(([x, z]) => new THREE.Vector3(x, 0, z))];
+              rig.isSeated = false;
+              exiting.add(id);
+            } else {
+              // Initial placement (or nowhere to walk): out of sight from the start.
+              rig.visibleInScene = false;
+              rig.waypoints = [];
+            }
             return;
           }
+          exiting.delete(id);
           rig.visibleInScene = true;
 
           let target: THREE.Vector3;
@@ -607,6 +646,10 @@ export function OfficeViewport({
             rig.waypoints = route ? [new THREE.Vector3(start.x, 0, start.z), ...route.map(([x, z]) => new THREE.Vector3(x, 0, z))] : [];
             if (route && seated) rig.waypoints.push(target.clone());
           }
+        }
+        if (exiting.has(id)) {
+          if (rig.waypoints.length === 0) { exiting.delete(id); rig.visibleInScene = false; }
+          return;
         }
         if (rig.waypoints.length === 0) {
           rig.isSeated =
@@ -668,12 +711,13 @@ export function OfficeViewport({
       const lState = laptopStateRef.current;
       switch (target) {
         case 'handbook': return { object: office.anchors.handbook, lift: 0.15 };
-        case 'laptop': return { object: lState === 'meeting_table' ? office.anchors.meeting_laptop : office.anchors.pc_desk, lift: 0.36 };
+        case 'laptop': return { object: lState === 'meeting_table' || laptopPlacedRef.current ? office.anchors.meeting_laptop : office.anchors.pc_desk, lift: 0.36 };
         case 'desk_phone': return { object: office.anchors.phone, lift: 0.2 };
         case 'smartphone': return { object: office.anchors.mobile_phone, lift: 0.14 };
         case 'side_pc': return { object: office.anchors.pc_colleague, lift: 0.45 };
         case 'hdmi_connector': return { object: office.anchors.meeting_hdmi, lift: 0.28 };
         case 'meeting_table': return { object: office.anchors.meeting_table, lift: 0.3 };
+        case 'meeting_laptop': return { object: office.anchors.meeting_laptop, lift: 0.36 };
         default: return null;
       }
     };
@@ -737,9 +781,11 @@ export function OfficeViewport({
 
       // The avatar rig always updates (its anchors carry the laptop and cable in 1st person too).
       const lState = laptopStateRef.current;
+      const placed = lState === 'carrying' && laptopPlacedRef.current;
+      const inHands = lState === 'carrying' && !placed;
       const stage = hdmiStageRef.current;
       updatePlayerAvatarRig(playerRig, playerPos, playerYaw, isPlayerMoving, dt, elapsed, {
-        carryingLaptop: lState === 'carrying',
+        carryingLaptop: inHands,
         holdingCable: stage === 'held',
       });
       playerRig.root.visible = currentViewMode === 'third' && currentPreset !== 'pc' && currentPreset !== 'phone';
@@ -794,10 +840,13 @@ export function OfficeViewport({
         lastLaptopState = lState;
       }
       office.deskLaptopGroup.visible = lState === 'desk';
-      office.deskDockHitProxy.visible = lState === 'carrying';
-      office.meetingLaptopGroup.visible = lState === 'meeting_table';
-      office.meetingTableHit.visible = lState === 'carrying';
-      carriedLaptopMesh.visible = lState === 'carrying';
+      office.deskDockHitProxy.visible = inHands;
+      office.meetingLaptopGroup.visible = lState === 'meeting_table' || placed;
+      office.meetingConnectedCable.visible = lState === 'meeting_table';
+      // Set down but unplugged, a click on the laptop plugs the held cable in; once connected it opens Windows.
+      office.meetingLaptopHit.userData.interactType = placed ? 'meeting_laptop' : 'pc_desk';
+      office.meetingTableHit.visible = inHands;
+      carriedLaptopMesh.visible = inHands;
       if (carriedLaptopMesh.visible) {
         playerRig.carryAnchor.getWorldPosition(carriedLaptopMesh.position);
         playerRig.carryAnchor.getWorldQuaternion(carriedLaptopMesh.quaternion);
@@ -863,6 +912,8 @@ export function OfficeViewport({
       } else if (guideDistanceRef.current && guideDistanceRef.current.textContent) {
         guideDistanceRef.current.textContent = '';
       }
+      // No arrow when the target is not in the office right now (for example someone still walking in).
+      if (guideArrowRef.current) guideArrowRef.current.style.visibility = anchor ? 'visible' : 'hidden';
 
       renderer.render(scene, camera);
 
@@ -960,6 +1011,7 @@ export function OfficeViewport({
         >
           {hoverTip.label}
           {hoverTip.far && <span className="text-stone-400 font-normal"> · walk closer</span>}
+          {!hoverTip.far && hoverTip.blocked && <span className="text-stone-400 font-normal"> · behind the wall</span>}
         </div>
       )}
     </div>

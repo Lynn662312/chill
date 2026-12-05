@@ -14,7 +14,7 @@ export function providerHealth(env: NodeJS.ProcessEnv = process.env) {
   const validProvider = provider === 'gemini' || provider === 'openai';
   return {
     ok: true,
-    provider,
+    provider: validProvider ? provider : 'invalid',
     hasApiKey: validProvider && keyAvailability[provider],
     keyAvailability,
     hasModel: provider === 'openai' || (provider === 'gemini' && Boolean(env.GEMINI_MODEL?.trim())),

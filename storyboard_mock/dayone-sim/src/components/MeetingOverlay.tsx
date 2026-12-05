@@ -16,6 +16,9 @@ interface MeetingOverlayProps {
   slides: SlideItem[];
   activeSlideIndex: number;
   laptopState: LaptopState;
+  // Laptop is on the meeting table but the cable is not plugged in yet.
+  laptopPlaced: boolean;
+  onPickUpLaptop: () => void;
   // The player is holding the loose HDMI connector from the table hub.
   hdmiHeld: boolean;
   onUnplugLaptop: () => void;
@@ -36,6 +39,8 @@ export function MeetingOverlay({
   slides,
   activeSlideIndex,
   laptopState,
+  laptopPlaced,
+  onPickUpLaptop,
   hdmiHeld,
   onUnplugLaptop,
   onChangeSlide,
@@ -148,16 +153,31 @@ export function MeetingOverlay({
       {/* Meeting controls */}
       <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-30 max-w-[94vw] bg-stone-900/95 text-stone-100 rounded-xl border border-stone-700 shadow-2xl px-4 py-3 flex flex-col gap-2.5">
         {!laptopConnected && (
-          <p className="text-xs text-stone-300 flex items-center gap-2" role="status">
-            <Laptop className="w-3.5 h-3.5 shrink-0 text-amber-300" />
-            <span>
-              {!laptopCarried
-                ? 'Your laptop is still at your desk. Bring it here to present.'
-                : hdmiHeld
-                  ? 'Now click the table to set your laptop down and plug the cable in.'
-                  : 'Pick up the HDMI cable on the table. The other end is already in the screen hub.'}
-            </span>
-          </p>
+          <div className="flex items-center gap-3">
+            <p className="text-xs text-stone-300 flex items-center gap-2" role="status">
+              <Laptop className="w-3.5 h-3.5 shrink-0 text-amber-300" />
+              <span>
+                {!laptopCarried
+                  ? 'Your laptop is still at your desk. Bring it here to present.'
+                  : laptopPlaced
+                    ? hdmiHeld
+                      ? 'Click your laptop on the table to plug the cable in.'
+                      : 'Pick up the loose end of the HDMI cable. The other end stays in the screen hub.'
+                    : hdmiHeld
+                      ? 'Now click the table to set your laptop down.'
+                      : 'Pick up the HDMI cable on the table. The other end is already in the screen hub.'}
+              </span>
+            </p>
+            {laptopPlaced && (
+              <button
+                type="button"
+                onClick={onPickUpLaptop}
+                className="px-2.5 py-1 rounded-md bg-stone-800 hover:bg-stone-700 text-[11px] text-stone-200 whitespace-nowrap cursor-pointer"
+              >
+                Pick up laptop
+              </button>
+            )}
+          </div>
         )}
 
         {laptopConnected && pitchStarted && canGenerateResults && !isListening && (

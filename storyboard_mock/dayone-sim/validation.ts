@@ -37,10 +37,10 @@ export function readMemory(input: unknown): SimulationMemory | null {
 const position = object({ x: { type: 'number' }, y: { type: 'number' }, z: { type: 'number' } });
 const validateSpace = ajv.compile(object({
   userPos: position,
-  npcs: array(object({ id: string, position, active: boolean }), 50),
+  npcs: array(object({ id: string, position, active: boolean, hidden: boolean }, ['id', 'position', 'active']), 50),
   wallOccluders: array(object({ id: string, min: position, max: position,
     kind: { enum: ['wall', 'door', 'partition'] }, open: boolean, active: boolean }, ['id', 'min', 'max']), 500),
 }));
-export function validSpace(input: unknown): boolean {
+export function validSpace(input: unknown): input is ConversationSpace {
   return Boolean(validateSpace(input)) && (input as ConversationSpace).wallOccluders.every(w => (['x', 'y', 'z'] as const).every(axis => w.min[axis] <= w.max[axis]));
 }

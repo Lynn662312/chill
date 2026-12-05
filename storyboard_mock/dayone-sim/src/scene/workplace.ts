@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { RoleType } from '../types/simulation';
+import type { RoleType, SceneCharacterId } from '../types/simulation';
 import { layout as salesLayout } from '../../../../background/src/config/layout.js';
 import { CollisionWorld } from '../../../../background/src/world/collision.js';
 import { furnishSales } from '../../../../background/modules/sales/floor.js';
@@ -8,7 +8,7 @@ import { stations, assetFiles } from '../../../../background/product-manager/src
 import { salesRoom, studioRoom, salesDressing, studioDressing, interiorFootprints } from '../../../../background/src/config/dayOneRooms.js';
 import { createContactShadowTexture } from './textures';
 import { OfficeModels, interiorFile } from './officeModels';
-import type { WallOccluder } from '../logic/conversationRouting';
+import type { ConversationSpace, WallOccluder } from '../logic/conversationRouting';
 
 const point = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const offset = (base: THREE.Vector3, x: number, y: number, z: number) =>
@@ -78,6 +78,21 @@ export function missionLayout(role: RoleType) {
 
 export type MissionLayout = ReturnType<typeof missionLayout>;
 
+// The WebGL recovery view stays at the desk. Use the same desk and visitor seats as the 3D scene.
+export function recoveryDeskSpace(role: RoleType, occupants: SceneCharacterId[]): ConversationSpace {
+  const { waypoints } = missionLayout(role);
+  const walls = role === 'sales' ? salesRoom.walls : studioRoom.walls;
+  return {
+    userPos: waypoints.playerDeskHead,
+    npcs: occupants.map(id => {
+      const seat = id === 'manager' ? waypoints.managerDeskVisit
+        : id === 'boss' || id === 'mock_sales' ? waypoints.bossDeskVisit : waypoints.visitorChairSeat;
+      return { id, active: true, position: { x: seat.x, y: id.startsWith('customer_') ? 1.15 : 1.5, z: seat.z } };
+    }),
+    wallOccluders: wallOccluders(walls as typeof salesRoom.walls),
+  };
+}
+
 type Dressing = [string, number, number, number, number, number?];
 
 function addWalls(collision: CollisionWorld, walls: typeof salesRoom.walls) {
@@ -95,6 +110,7 @@ function addWalls(collision: CollisionWorld, walls: typeof salesRoom.walls) {
     };
     for (const opening of wall.openings ?? []) {
       if (opening.type !== 'door' && opening.type !== 'entrance') continue;
+      if ('open' in opening && opening.open === false) continue;
       add(start, opening.from);
       start = opening.to;
     }
@@ -105,7 +121,7 @@ function addWalls(collision: CollisionWorld, walls: typeof salesRoom.walls) {
 const WALL_HEIGHT_M = 3.2;
 
 // Wall boxes for line-of-sight speech routing (same shape as the backend routing contract).
-// Door and entrance gaps are reported as open doors; windows still block speech.
+// Unmarked doorways are open gaps in the authored floor plans. A closed door fills its opening.
 export function wallOccluders(walls: typeof salesRoom.walls): WallOccluder[] {
   const out: WallOccluder[] = [];
   for (const wall of walls) {
@@ -114,10 +130,10 @@ export function wallOccluders(walls: typeof salesRoom.walls): WallOccluder[] {
     const fixed = wall.from[1 - axis];
     const half = wall.kind === 'glass' ? .045 : .10;
     const kind: WallOccluder['kind'] = wall.kind === 'glass' ? 'partition' : 'wall';
-    const box = (a: number, b: number, id: string, door = false) => {
+    const box = (a: number, b: number, id: string, doorOpen?: boolean) => {
       if (b <= a) return;
       const [minX, maxX, minZ, maxZ] = alongX ? [a, b, fixed - half, fixed + half] : [fixed - half, fixed + half, a, b];
-      out.push({ id, kind: door ? 'door' : kind, open: door ? true : undefined,
+      out.push({ id, kind: doorOpen === undefined ? kind : 'door', open: doorOpen,
         min: { x: minX, y: 0, z: minZ }, max: { x: maxX, y: WALL_HEIGHT_M, z: maxZ } });
     };
     let start = Math.min(wall.from[axis], wall.to[axis]);
@@ -126,7 +142,7 @@ export function wallOccluders(walls: typeof salesRoom.walls): WallOccluder[] {
     for (const opening of wall.openings ?? []) {
       if (opening.type !== 'door' && opening.type !== 'entrance') continue;
       box(start, opening.from, wall.id + '#' + i++);
-      box(opening.from, opening.to, wall.id + '#door' + i, true);
+      box(opening.from, opening.to, wall.id + '#door' + i, !('open' in opening && opening.open === false));
       start = opening.to;
     }
     box(start, end, wall.id + '#' + i);

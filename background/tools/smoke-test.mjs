@@ -100,9 +100,10 @@ await check('Tab cycles between hotspots in reach', async () => {
   await waitFor(() => /Tab/.test(document.querySelector('.cs-prompt').textContent));
   const first = await evalJs(() => document.querySelector('.cs-prompt').textContent);
   await page.keyboard.press('Tab');
-  await page.waitForTimeout(400);
-  const second = await evalJs(() => document.querySelector('.cs-prompt').textContent);
-  assert(first !== second, `prompt unchanged: "${first}"`);
+  await waitFor(previous => {
+    const current = document.querySelector('.cs-prompt').textContent;
+    return current.includes('Tab') && current !== previous;
+  }, first);
 });
 
 await check('per-id onInteract callback + click on a hotspot (walks there, then interacts)', async () => {

@@ -49,7 +49,8 @@ test('the deployed API uses OpenAI for dialogue, meeting questions and active sh
   assert.equal(health.provider, 'openai');
   assert.equal((await (await post('/api/evaluate',{memory})).json()).overallScore,0);
   assert.equal(requests.length,0);
-  const npc=await (await post('/api/npc/respond',{characterId:'manager',userMessage:'Where do I start?',memory})).json();
+  const space={userPos:{x:0,y:1.5,z:0},npcs:[{id:'manager',position:{x:4,y:1.5,z:0},active:true}],wallOccluders:[]};
+  const npc=await (await post('/api/npc/respond',{characterId:'manager',userMessage:'Where do I start?',memory,space})).json();
   assert.equal(npc.spokenResponse,'Tell me what changed.');
   assert.ok(!('scheduleWalkIn' in npc));
   const question=await (await post('/api/meeting/question',{speaker:'boss',studentPitchText:'Here is my plan.',memory})).json();

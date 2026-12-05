@@ -10,7 +10,7 @@ Verified on 6 December 2026. The existing frontend and procedural human characte
 - Nearest active unblocked NPC selection using 3D distance below 15 m and wall/partition/closed-door bounds. Remote phone history stays with its participant.
 - Integrated 50-number funnel: 28 no-pickups, 19 two-step rejectors, three buyers, existing batch unlocks and memory retained.
 - Data-driven events with triggers, effects, skill tags, fallback lines and debrief records; action log, learn cards, moments, unscored reflection and downloadable journal with subject/resource links.
-- Typed-call accessibility and session cancellation for clean retries and role changes.
+- Retry and role changes create fresh simulation memory and cancel callbacks from the previous session. The optional typed-call accessibility setting is a player preference and carries across shifts on the same page.
 
 ## Configuration
 
@@ -30,26 +30,44 @@ For Gemini, set `AI_PROVIDER=gemini`, `GEMINI_API_KEY` and `GEMINI_MODEL`. For O
 
 | Check | Result |
 | --- | --- |
-| Integrated `npm test` | 33/33 passed: both providers, missing keys/model, switching, JSON validation, fallbacks, health, zero score, ceilings, spatial routing/occlusion, phone isolation/funnel, rosters, events and retry |
-| Full Sales and Product Analyst API playthroughs | Passed, included in the 33 tests; actual Express router with offline fallbacks, meeting questions, score and reset |
+| Integrated `npm test` | 39/39 passed, covering both providers, JSON validation, health, failure recovery, scoring, routing, privacy, rosters, funnel and state |
+| Full Sales and Product Analyst API playthroughs | Both passed against Express, including meeting questions, scored debriefs and clean retries |
+| `npm run test:gemini-live` | The official SDK returned a structured bakery visitor response in 893 ms with `fallback: false` |
 | Integrated `npm run lint` | Passed TypeScript |
-| Integrated `npm run build` | Passed; Vite reports the existing large client chunk (~1.14 MB minified, ~311 kB gzip) |
-| Integrated `npm run test:browser-state` | Both roles passed through existing WebGL recovery controls and the real local API; typed rejection/agency call, CRM, file review, planning, notes, cards, debrief, reflection export, role change and zero-activity retry |
+| Integrated `npm run build` | Passed. Vite reports a large client chunk of 1.14 MB minified and 313 kB gzip |
+| Integrated `npm run test:playthrough` | Both physical 3D shifts passed. Each carried the laptop, connected HDMI, earned an idle report, switched roles and sent a lounge utterance using the rendered room geometry |
+| Integrated `npm run test:browser-state` | Both roles passed through the recovery controls and Express. Coverage includes typed calls, CRM, planning, event cards, reflection export, replay, both role changes and fresh zero-score reports |
 | Shared background `npm test` | 30/30 passed |
 | Shared background `npm run test:browser` | 18/18 passed |
 | Shared background `npm run test:sales` | 15/15 passed, including pitch, scored debrief and idle retry |
 | Product Manager `npm test` | 5/5 passed |
 | Product Manager `npx playwright test` | 6/6 passed, including WebGL failure and missing-model recovery |
 | Archived mission prototype engine tests | 4/4 passed after fixing their stale relative import |
-| Production bundle inspection | No provider SDK client, provider endpoint or API-key variable in emitted JavaScript |
-| Secret ignore rules | `ai/.env`, `ai/.env_template` and project `.env` are ignored; no secret contents read or committed |
-| Production API health | HTTP 200 on isolated port 3100; Gemini active, both key booleans false, character contract unverified |
+| Production bundle inspection | The built client contained zero configured key values, provider API URLs or key variable names |
+| Secret ignore rules | The project `.env` and `ai/.env` are ignored. The server loaded its existing environment. No secret file was edited |
+| Local API health | HTTP 200 on port 3000, provider `gemini`, key and model present, OpenAI key absent. Offline QA on 3100 had both keys absent |
 
-The dedicated physical 3D path test was run and exposed test-target/camera assumptions while concurrent frontend changes were underway. The final run completed the Sales handbook, smartphone/notes, desk phone, laptop carry, walk to meeting, HDMI connection, debrief and role switch. It then failed on the Product studio lounge waypoint: walking south toward `z=5.77` stopped at `(-0.3164, 0, 1.9536)` for 60 seconds. This physical route remains unresolved in the shared frontend handoff. It is separate from the passing real-API browser/state playthroughs. NPC calls in the physical path test are mocked; API and browser-state tests cover the actual local endpoints.
+In the physical 3D test, the Sales lounge utterance reached Elena and the Product studio lounge utterance reached Richard. Both selections matched the room geometry. The Sales API boundary test also verified zero provider calls with a target at exactly 15 m, beyond 15 m, or behind a closed barrier. The browser-state suite exercises the WebGL recovery controls and simulates audio completion. Microphone hardware is outside the scope of these checks.
 
-Provider transport tests use the real SDK/adapters with mocked network responses. Live paid model calls were not made: verification explicitly blanked keys and exercised the supported offline behavior. Browser-state tests simulate speech completion and WebGL failure, so they do not certify microphone hardware or physical movement.
+A second live check used the running game on port 3000. An empty room returned `walk_closer`. The cafe visitor six metres away answered the question about his request with RM 5,000 and six weeks, with `fallback: false`. The OpenAI verification exercised the real Responses adapter with a mocked upstream transport. Its API key was absent.
 
-## Files changed by the backend work
+## Contract differences
+
+- The production specification lives at the repository root under `PRODUCTION_SPEC.md`. Its character asset table marks Mei Lin and Marcus as Sales-only. The current Product Analyst brief includes both as office visitors following up on the requests Alex supplied. Tan remains a remote contact.
+- The older phone table describes immediate rejections. The requested funnel has 28 unanswered numbers, 19 two-step rejections and three buyers. Voice is the default input and the accessibility setting permits typed calls.
+- Section 5.1 shows a named character per NPC request. Player speech now uses scene geometry, can omit the suggested character and returns the confirmed listener. A named, NPC-initiated greeting remains supported without geometry.
+- Section 5.3 describes automatic secondary-model failover. The configured provider handles the request and its failure selects the deterministic game fallback. OpenAI retains its bounded transient retry.
+- The production interaction table connects the display with one HDMI click. The shared frontend now models picking up the cable, placing the laptop, and plugging the cable into it. Both 3D playthroughs exercised that sequence.
+- The repository contains no character-service implementation to verify. Its reserved URL does not activate a proxy. The integrated app serves the four documented local routes.
+
+## Files changed in this verification pass
+
+- Server and prompts — `api.ts`, `config.ts`, `validation.ts`, `prompts.ts`.
+- Routing, scoring and scene inputs — `src/logic/conversationRouting.ts`, `interactionRules.ts`, `simulationRules.ts`, `fallbacks.ts`, `src/App.tsx`, `src/scene/OfficeViewport.tsx`, `src/scene/workplace.ts`.
+- Verification — `package.json`, `src/logic/interaction.test.ts`, `tests/gemini-live.mjs`, `tests/openai-routes.test.mjs`, `tests/simulation-api.test.mjs`, `tests/browser-playthrough.mjs`, plus `background/tools/dayone-playthrough.mjs` and `background/tools/smoke-test.mjs` at the repository root.
+- Documentation — the server project's `README.md`, `doc/Backend_Integration_Handoff.md` and this report.
+
+## Earlier backend implementation
 
 Paths in the following list are relative to `storyboard_mock/dayone-sim` unless stated otherwise. Shared files also contain the teammate's frontend changes; those were retained.
 
@@ -60,8 +78,8 @@ Paths in the following list are relative to `storyboard_mock/dayone-sim` unless 
 - Tests: `src/logic/session.test.ts`, `tests/providers.test.mjs`, `tests/simulation-api.test.mjs`, `tests/openai-routes.test.mjs`, `tests/browser-playthrough.mjs`; root `background/product-manager/reference/mission-prototype/engine.test.js`.
 - Documentation: project `README.md`, root `README.md`, root `doc/Backend_Integration_Handoff.md`, this report.
 
-The scene, character, objective, interaction and physical browser-path changes in the shared worktree belong to the concurrent frontend work. No human models were generated by this backend task. Test-generated tracked screenshots were restored to their clean pre-test contents.
+The current verification pass built on the shared scene and objective work. The existing procedural character assets were retained. Standalone Playwright output was directed to a temporary folder.
 
 ## Remaining 3D/model gaps
 
-The existing fake humans remain intentional. Finished rigged human assets, compatible animation playback and richer movement/sitting/speaking clips remain future art/integration work from the asset audit. Optional recorded office ambience is still absent. Low-end rendering and the large client chunk remain performance work; the backend does not replace the current scene or models.
+The scene uses the existing procedural humans. The asset audit lists rigged animation playback, richer sitting and speaking clips, and recorded office ambience as future work. The supplied floor plans depict open doorways. Closed-door blocking passed against a room fixture and the real API. A player-operated 3D door would require scene work. Low-end rendering and the large client bundle remain performance work.

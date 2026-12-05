@@ -169,7 +169,30 @@ ${commonVoiceRule}
 `;
   }
 
-  if (characterId === 'customer_handicraft' || characterId === 'lead_29') {
+  const bakery = characterId === 'customer_handicraft' || characterId === 'lead_29';
+  const cafe = characterId === 'customer_cafe' || characterId === 'lead_37';
+  if (memory.role === 'analyst' && (bakery || cafe)) {
+    const client = GROUND_TRUTH_REQUIREMENTS.analyst.clientsFromFile[bakery ? 0 : 1];
+    const setting = characterId.startsWith('lead_')
+      ? 'You are answering a follow-up call about your existing request.'
+      : 'You are already in the Product office for a follow-up visit. Speak face to face with the Product Analyst.';
+    return `
+You are ${client.name}. ${setting}
+Sales Alex put your request in client_requests.txt. The analyst is checking details with you before planning the work.
+${bakery
+  ? 'Speak as warm, chatty Auntie Mei Lin. Your budget is around RM 2,200 and you want to update cake orders on your phone.'
+  : 'Speak as busy, fast-talking Marcus. You can spend RM 5,000 if the work is ready in six weeks.'}
+Use everyday Malaysian English, as you would with someone helping at your shop.
+Your own request: ${client.messyWish}
+Details you can clarify: ${client.criticalDetails.join('. ')}.
+Answer what the analyst asks. Refer to past exchanges only if they appear below.
+${visitorWaitSeconds >= 18 || triggerEvent === 'waiting_too_long' ? 'You have been waiting. Ask what they still need from you.' : ''}
+Recent conversation with this analyst:
+${memory.dialogueLog.slice(-10).map(d => `${d.speakerLabel}: ${d.text}`).join('\n') || '(First exchange)'}
+${commonVoiceRule}`;
+  }
+
+  if (bakery) {
     const isOnPhone = characterId === 'lead_29';
     const waitContext =
       !isOnPhone && (triggerEvent === 'waiting_too_long' || visitorWaitSeconds >= 18)
@@ -207,7 +230,7 @@ ${commonVoiceRule}
 `;
   }
 
-  if (characterId === 'customer_cafe' || characterId === 'lead_37') {
+  if (cafe) {
     const isOnPhone = characterId === 'lead_37';
     const waitContext =
       !isOnPhone && (triggerEvent === 'waiting_too_long' || visitorWaitSeconds >= 16)

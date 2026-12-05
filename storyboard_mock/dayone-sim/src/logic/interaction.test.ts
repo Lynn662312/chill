@@ -55,27 +55,39 @@ test('one objective at a time, driven only by simulation state', () => {
   );
 });
 
-test('meeting chain: carry laptop, take the HDMI end, plug in, pitch', () => {
+test('meeting chain: carry laptop, take the HDMI end, set the laptop down, plug in, pitch', () => {
   const mem = createInitialMemory('analyst');
   mem.handbookOpened = true;
   mem.pcUnlocked.desk = true;
-  assert.equal(getActiveObjective({ memory: mem, hdmiStage: 'loose', visitorAtDesk: null }).id, 'read_requests');
+  const at = (hdmiStage: 'loose' | 'held' | 'connected', laptopPlaced = false) =>
+    getActiveObjective({ memory: mem, hdmiStage, visitorAtDesk: null, laptopPlaced });
+  assert.equal(at('loose').id, 'read_requests');
 
   mem.elapsedSeconds = MEETING_DEADLINE_SECONDS - 60;
-  assert.equal(getActiveObjective({ memory: mem, hdmiStage: 'loose', visitorAtDesk: null }).id, 'carry_laptop');
+  assert.equal(at('loose').id, 'carry_laptop');
   mem.laptopState = 'carrying';
-  const take = getActiveObjective({ memory: mem, hdmiStage: 'loose', visitorAtDesk: null });
+  const take = at('loose');
   assert.equal(take.id, 'take_hdmi');
   assert.equal(take.target, 'hdmi_connector');
-  const plug = getActiveObjective({ memory: mem, hdmiStage: 'held', visitorAtDesk: null });
+  // Cable in hand: put the laptop on the table first.
+  const place = at('held');
+  assert.equal(place.id, 'place_laptop');
+  assert.equal(place.target, 'meeting_table');
+  // Laptop on the table, cable in hand: plug into the laptop itself.
+  const plug = at('held', true);
   assert.equal(plug.id, 'plug_hdmi');
-  assert.equal(plug.target, 'meeting_table');
+  assert.equal(plug.target, 'meeting_laptop');
+  // Laptop set down before taking the cable: the marker goes back to the cable.
+  assert.equal(at('loose', true).target, 'hdmi_connector');
   mem.laptopState = 'meeting_table';
-  const pitch = getActiveObjective({ memory: mem, hdmiStage: 'connected', visitorAtDesk: null });
+  const pitch = at('connected');
   assert.equal(pitch.id, 'pitch');
   assert.equal(pitch.target, 'npc:boss');
+  assert.match(pitch.detail, /Start pitch/);
+  mem.meetingStarted = true;
+  assert.doesNotMatch(at('connected').detail, /Start pitch/, 'no stale hint after the pitch starts');
   mem.meetingExchangeCount = 1;
-  assert.equal(getActiveObjective({ memory: mem, hdmiStage: 'connected', visitorAtDesk: null }).target, null);
+  assert.equal(at('connected').target, null, 'marker disappears when the last task is done');
 });
 
 test('wall occluders: solid walls block speech, door gaps let it through', () => {
@@ -97,6 +109,12 @@ test('wall occluders: solid walls block speech, door gaps let it through', () =>
   const mouthThroughDoor = { x: 2.5, y: 1.6, z: 2 };
   assert.equal(occ.some((w) => wallBlocks(ear, mouthBehindWall, w)), true);
   assert.equal(occ.some((w) => wallBlocks({ ...ear, x: 2.5 }, mouthThroughDoor, w)), false);
+  const closed = wallOccluders([
+    { id: 'glass', from: [0, 0], to: [6, 0], kind: 'glass', openings: [{ type: 'door', from: 2, to: 3, open: false }] },
+  ] as unknown as Parameters<typeof wallOccluders>[0]);
+  assert.deepEqual(closed.map(w => w.kind), ['partition', 'door', 'partition']);
+  assert.equal(closed[1].open, false);
+  assert.equal(closed.some(w => wallBlocks({ ...ear, x: 2.5 }, mouthThroughDoor, w)), true);
 
   const target = selectConversationTarget({
     userPos: ear,

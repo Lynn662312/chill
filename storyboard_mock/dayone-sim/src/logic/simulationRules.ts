@@ -162,31 +162,28 @@ export const GROUND_TRUTH_REQUIREMENTS = {
   },
 } as const;
 
+// One line per two-step rejector, in list order, so no line repeats and each matches its shop.
+// Order follows the rejectors among DEAD_SHOPS: fishball stall, tyre shop, tailor, newsstand, ...
 const FUNNY_REJECT_LINES: string[] = [
-  'Hello? Wrong number bro, I sell fishballs, not websites! Bye!',
-  'Wait, you selling computer stuff? Aiya my wallet is totally empty lah, bye!',
-  'Shhh! I am hiding in the toilet from my boss, stop calling me!',
-  'You called Uncle Ah Seng karaoke room—sing a song or hang up!',
-  'Sorry ah, I do not even know how to turn on Wi-Fi, goodbye!',
-  'Hello? Unless you are holding hot chicken rice right now, I am hanging up.',
-  'Nah man, my brother-in-law made me a website in 2009 and it still blinks fine. Bye!',
-  'Aiyo, I am frying noodles right now, if I talk to you my pan will catch fire!',
-  'Sales call? No thanks, my cat just knocked over my fish tank—gotta go!',
-  'Sorry miss, I only use cash and paper books. Computers give me a headache!',
-  'Wait—who gave you my number? Tell them I moved far away. Bye!',
-  'Not buying! Last time I bought an app it crashed harder than my bike!',
-  'Busy! Super busy! Talk to my bird instead—squawk! Bye!',
-  'No need website lah, my whole street already knows where my stall is!',
-  'Hello? Sorry, I am right in the middle of a good nap. Goodbye!',
-  'You want to sell me what? Sorry ah, I got no money for that. Bye!',
-  'Nah, not keen. Try calling again next century!',
-  'Wrong shop! We fix bike tyres, nobody buys tyres on an app!',
-  'Sorry bro, my wife holds all the money and she already said NO!',
-  'Hello? Speak louder—actually never mind, I do not want to buy anything!',
-  'I am stuck in traffic and super grumpy right now. Do not sell me stuff!',
-  'Nope! Every time someone calls with a deal, my bank account cries. Bye!',
-  'Sorry, we closed down last Tuesday because I won RM 50 and quit working!',
-  'Not today, not tomorrow, not even next year. Bye bye!',
+  "Hello? Wrong number lah, I sell fishballs, not websites. Bye!",
+  "Sorry, I'm under a car changing a tyre right now. Not interested, bye!",
+  "Aiya, I'm hemming three pairs of pants for a wedding tonight. No time, sorry!",
+  "A website? My regulars still buy the paper every morning. No need, thanks!",
+  "Not interested. Business is okay already, I don't want to change anything. Bye!",
+  "Sorry ah, my boss handles all this and she's overseas until next month. Bye!",
+  "I sell phone casings at a mall kiosk. I really don't need a website. Bye!",
+  "Who gave you this number? We don't take sales calls here, sorry. Bye!",
+  "I just paid my shop rental, so there's no budget this month. Bye!",
+  "Sorry, there's a very wet poodle on my table right now. Can't talk, bye!",
+  "Not keen, thanks. My nephew already set up our Facebook page. Bye!",
+  "We don't need a website lah, the whole street already knows my stall!",
+  "You want to sell me what? Sorry ah, no money for that now. Bye!",
+  "It's wedding season and my hands are full of jasmine. Not now, sorry!",
+  "I'm doing a customer's nails, I can't hold the phone. Not interested, bye!",
+  "Last time I paid for an app, nobody used it. Not again, sorry. Bye!",
+  "I'm stuck in traffic and already late. Please don't call me for sales, okay? Bye!",
+  "Sorry, school holidays are our busiest time. Maybe next year. Bye!",
+  "Aiyo, my oil is hot and the queue is long. Can't talk now, bye!",
 ];
 
 const DEAD_SHOPS: Array<{ name: string; business: string; hint: string }> = [
@@ -242,6 +239,7 @@ const DEAD_SHOPS: Array<{ name: string; business: string; hint: string }> = [
 export function createInitialLeads(): LeadRecord[] {
   const leads: LeadRecord[] = [];
   let deadIdx = 0;
+  let rejectorIdx = 0;
 
   for (let i = 1; i <= 50; i++) {
     const batch: 1 | 2 = i <= 25 ? 1 : 2;
@@ -300,7 +298,7 @@ export function createInitialLeads(): LeadRecord[] {
     const kind: LeadKind = isSilent ? 'silent' : 'rejector';
     const excuse = isSilent
       ? ''
-      : FUNNY_REJECT_LINES[Math.floor(deadIdx / 2) % FUNNY_REJECT_LINES.length];
+      : FUNNY_REJECT_LINES[rejectorIdx++ % FUNNY_REJECT_LINES.length];
     deadIdx++;
 
     leads.push({
@@ -442,32 +440,32 @@ export function evaluateTaskProgress(memory: SimulationMemory): TaskItem[] {
     return [
       {
         id: 'unlock_laptop',
-        label: 'Open Laptop (careersim2026) & check first 25 numbers',
+        label: 'Sign in to my laptop (careersim2026) and check the first 25 numbers',
         completed: memory.pcUnlocked.desk,
       },
       {
         id: 'call_batch1',
-        label: 'Call Batch 1 numbers by voice (see none want to buy!)',
+        label: "Call the Batch 1 numbers (most won't want to buy)",
         completed: batch1Called >= 1,
       },
       {
         id: 'call_agency',
-        label: 'Call Agency (555-0100) by voice for 25 MORE numbers',
+        label: 'Call Apex Agency (555-0100) and ask for 25 more numbers',
         completed: memory.agencyDirectoryUnlocked,
       },
       {
         id: 'convince_walkins',
-        label: 'Find Bakery & Cafe in Batch 2 and get them to walk in',
+        label: 'Find the bakery and the cafe in Batch 2 and get them to visit',
         completed: walkedInAny,
       },
       {
         id: 'furniture_phone',
-        label: 'Call Furniture guy (RM 5,000 or zero deal!) & take notes',
+        label: 'Hear out the furniture boss (RM 5,000 or nothing) and take notes',
         completed: memory.furnitureDealHeard || memory.notes.trim().length >= 20,
       },
       {
         id: 'carry_laptop_pitch',
-        label: 'Carry Laptop to Meeting Room (on time!), plug HDMI & pitch!',
+        label: 'Bring my laptop to the glass meeting room on time, plug in the HDMI and pitch',
         completed: memory.meetingExchangeCount >= 1,
       },
     ];
@@ -476,27 +474,27 @@ export function evaluateTaskProgress(memory: SimulationMemory): TaskItem[] {
   return [
     {
       id: 'unlock_laptop',
-      label: 'Open Laptop (Password1: careersim2026)',
+      label: 'Sign in to my laptop (careersim2026)',
       completed: memory.pcUnlocked.desk,
     },
     {
       id: 'read_requests_txt',
-      label: 'Read client_requests.txt (Bakery, Cafe, RM 5,000 Furniture)',
+      label: 'Read client_requests.txt (bakery, cafe and furniture shop)',
       completed: memory.clientRequestsRead,
     },
     {
       id: 'write_notes',
-      label: 'Analyze all 3 clients & write clear pitch plan in notes.txt',
+      label: 'Write a simple plan for all 3 clients in notes.txt',
       completed: memory.notes.trim().length >= 25 || memory.techSpec.clientProblem.trim().length >= 15,
     },
     {
       id: 'carry_laptop',
-      label: 'Pick up Laptop from desk & carry it to left Meeting Room',
+      label: 'Carry my laptop to the glass meeting room',
       completed: memory.laptopState === 'carrying' || memory.laptopState === 'meeting_table',
     },
     {
       id: 'meeting_pitch',
-      label: 'Connect Laptop to big screen & pitch to Boss + Manager!',
+      label: 'Plug into the big screen and pitch to Richard and Elena',
       completed: memory.meetingExchangeCount >= 1,
     },
   ];
@@ -600,8 +598,17 @@ export interface ActivityMetrics {
   maxAllowedScore: number;
 }
 
+// Only words the student added to a slide count as work or evidence.
+export function authoredSlideText(slides: SlideItem[]): string[] {
+  const templates = createInitialSlides();
+  const starterText = new Set(templates.flatMap(slide => [slide.title, ...slide.bullets]));
+  return slides.map(slide => [slide.title, ...slide.bullets]
+    .map(line => line.trim()).filter(line => line && !starterText.has(line)).join(' '))
+    .filter(text => text.length > 8);
+}
+
 export function computeActivityMetrics(memory: SimulationMemory): ActivityMetrics {
-  const studentTurns = memory.dialogueLog.filter((d) => d.speaker === 'student').length;
+  const studentTurns = memory.dialogueLog.filter((d) => d.speaker === 'student' && d.text.trim()).length;
   const notesChars = memory.notes.trim().length;
   const crmCount = memory.crmEntries.length;
   const leadsCalled = memory.leads.filter((l) => l.status !== 'uncontacted').length;
@@ -611,12 +618,7 @@ export function computeActivityMetrics(memory: SimulationMemory): ActivityMetric
     memory.techSpec.coreFeatures.trim().length +
     memory.techSpec.technicalRequirements.trim().length;
 
-  const defaultStarters = createInitialSlides().map((s) => s.bullets[0]?.trim());
-  const slidesEdited = memory.techSpec.slides.filter(
-    (s, idx) =>
-      s.bullets.join(' ').trim().length > 8 &&
-      s.bullets[0]?.trim() !== defaultStarters[idx]
-  ).length;
+  const slidesEdited = authoredSlideText(memory.techSpec.slides).length;
 
   const meetingWords = memory.meetingTranscript
     .join(' ')
@@ -627,7 +629,7 @@ export function computeActivityMetrics(memory: SimulationMemory): ActivityMetric
 
   const hasAnyActivity =
     studentTurns > 0 ||
-    notesChars >= 8 ||
+    notesChars >= 12 ||
     crmCount > 0 ||
     leadsCalled > 0 ||
     memory.agencyDirectoryUnlocked ||
@@ -792,7 +794,9 @@ export const PLAIN_SPEECH_REPLACEMENTS: ReadonlyArray<[RegExp, string]> = [
 export function simplifySpokenText(text: string): string {
   let out = text
     .replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, '')
-    .replace(/[*_`#]+/g, '')
+    .replace(/[*`#]+/g, '')
+    // Strip underscores used as markdown emphasis, but keep them inside names like client_requests.txt.
+    .replace(/(?<![\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])/gu, '')
     .replace(/^\s*[-•]\s+/gm, '')
     .replace(/\s+/g, ' ')
     .trim();

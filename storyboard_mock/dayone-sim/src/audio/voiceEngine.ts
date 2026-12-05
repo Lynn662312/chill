@@ -246,7 +246,8 @@ class VoiceAndAudioEngine {
       onEnd?: () => void;
     } = {}
   ): void {
-    const cleanText = text.replace(/[*_`#]/g, '').trim();
+    // Captions keep "client_requests.txt"; the voice says "client requests" instead of one run-together word.
+    const cleanText = text.replace(/[*`#]/g, '').replace(/_+/g, ' ').trim();
     if (!cleanText) {
       options.onEnd?.();
       return;

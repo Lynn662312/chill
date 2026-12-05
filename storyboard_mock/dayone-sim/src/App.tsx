@@ -33,7 +33,8 @@ import {
   isResultsRecommended,
 } from './logic/simulationRules';
 import { getActiveObjective } from './logic/objectives';
-import { INTERACTION_RANGE_M, floorDistance, walkCloserHint } from './logic/interactionRules';
+import { INTERACTION_RANGE_M, walkCloserHint } from './logic/interactionRules';
+import { recoveryDeskSpace } from './scene/workplace';
 import { WALK_CLOSER, selectConversationTarget, type ConversationSpace } from './logic/conversationRouting';
 import { CHARACTER_APPEARANCES } from './scene/characterBuilder';
 import {
@@ -135,6 +136,11 @@ export default function App() {
   // Read by click handlers, which can run a frame before the scene picks up the new callbacks.
   const hdmiHeldRef = useRef(false);
   hdmiHeldRef.current = hdmiHeld;
+  // Laptop set down on the meeting table but not plugged in yet. Frontend-only: memory.laptopState
+  // stays 'carrying' (the API's enum) until the cable goes in.
+  const [laptopPlaced, setLaptopPlaced] = useState(false);
+  const laptopPlacedRef = useRef(false);
+  laptopPlacedRef.current = laptopPlaced;
   // The smartphone starts on the desk; picking it up puts it in your pocket.
   const [smartphoneHeld, setSmartphoneHeld] = useState(false);
   const worldRef = useRef<OfficeWorldApi | null>(null);
@@ -217,8 +223,8 @@ export default function App() {
     (id) => directives[id].location === 'visitor_chair'
   ) ?? null;
   const objective = useMemo(
-    () => getActiveObjective({ memory, hdmiStage, visitorAtDesk }),
-    [memory, hdmiStage, visitorAtDesk]
+    () => getActiveObjective({ memory, hdmiStage, visitorAtDesk, laptopPlaced }),
+    [memory, hdmiStage, visitorAtDesk, laptopPlaced]
   );
   const controlsLocked = phase !== 'office' || pcOpen || phoneOpen || androidOpen || handbookOpen || notesPanelOpen || finalizeConfirmOpen;
   const isOnPhoneCall = activePhoneTarget !== null;
@@ -278,6 +284,23 @@ export default function App() {
   const handleActiveAppTitleChange = useCallback((pcId: PcId, title: string | null) => {
     setPcActiveApp((prev) => (prev[pcId] === title ? prev : { ...prev, [pcId]: title }));
   }, []);
+
+  // Escape puts down whatever is in front of you (top-most first). The laptop has its own Close button.
+  useEffect(() => {
+    if (phase !== 'office') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || activePcId) return;
+      if (finalizeConfirmOpen) setFinalizeConfirmOpen(false);
+      else if (handbookOpen) setHandbookOpen(false);
+      else if (notesPanelOpen) setNotesPanelOpen(false);
+      else if (androidOpen) setAndroidOpen(false);
+      else if (phoneOpen) { setPhoneOpen(false); setCameraPreset('desk'); }
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [phase, activePcId, finalizeConfirmOpen, handbookOpen, notesPanelOpen, androidOpen, phoneOpen]);
 
   // Press V to toggle 1st / 3rd person view when walking in office
   useEffect(() => {
@@ -449,8 +472,15 @@ export default function App() {
           } else if (payload.action === 'exit_office') {
             nextLocation = 'hidden';
           }
+          // One visitor chair: whoever was sitting there goes back to the lounge (Product) or leaves (Sales).
+          const otherVisitor = sceneChar === 'customer_handicraft' ? 'customer_cafe'
+            : sceneChar === 'customer_cafe' ? 'customer_handicraft' : null;
+          const freeChair = nextLocation === 'visitor_chair' && otherVisitor && prev[otherVisitor].location === 'visitor_chair'
+            ? { [otherVisitor]: { ...prev[otherVisitor], location: memoryRef.current.role === 'analyst' ? 'standby' as const : 'hidden' as const } }
+            : {};
           return {
             ...prev,
+            ...freeChair,
             [sceneChar]: {
               ...curr,
               location: nextLocation,
@@ -495,7 +525,7 @@ export default function App() {
   // Call backend AI NPC endpoint
   const queryNpc = useCallback(
     async (
-      characterId: CharacterId,
+      characterId: CharacterId | null,
       channel: 'desk' | 'phone',
       userMessage: string,
       triggerEvent?: string,
@@ -506,14 +536,16 @@ export default function App() {
       if (channel === 'desk' && activePhoneRef.current) return;
       const sessionToken = sessionScope.token();
       const callToken = callScope.token();
-      const isCurrent = () => sessionScope.isCurrent(sessionToken) && (channel === 'phone'
-        ? callScope.isCurrent(callToken) : !activePhoneRef.current);
+      const isCurrent = () => sessionScope.isCurrent(sessionToken) && callScope.isCurrent(callToken)
+        && (channel === 'phone' || !activePhoneRef.current);
       setErrorBanner(null);
       setIsNpcThinking(true);
 
-      if (userMessage.trim()) {
+      const timestamp = Date.now();
+      const recordStudentTurn = (listener: CharacterId) => {
+        if (!userMessage.trim()) return;
         // Student replied -> reset visitor wait anger clock!
-        if (characterId === visitorWaitRef.current.id) {
+        if (listener === visitorWaitRef.current.id) {
           visitorWaitRef.current.sinceSec = memoryRef.current.elapsedSeconds;
           visitorWaitRef.current.warned = false;
         }
@@ -522,24 +554,24 @@ export default function App() {
           dialogueLog: [
             ...prev.dialogueLog,
             {
-              id: `usr-${Date.now()}`,
+              id: `usr-${timestamp}`,
               speaker: 'student',
               speakerLabel: 'Student',
               channel,
               text: userMessage.trim(),
-              timestamp: Date.now(),
-              conversationWith: characterId,
+              timestamp,
+              conversationWith: listener,
             },
           ],
         }));
-      }
+      };
 
       try {
         const res = await (channel === 'phone' ? callScope : sessionScope).fetch('/api/npc/respond', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            characterId,
+            characterId: characterId ?? undefined,
             channel,
             userMessage,
             triggerEvent,
@@ -559,11 +591,17 @@ export default function App() {
           showToast(reply.spokenResponse || WALK_CLOSER);
           return;
         }
-        playNpcReply(reply.targetId ?? characterId, channel, reply, labelOverride);
+        const listener = reply.targetId ?? characterId;
+        if (!listener) { showToast(WALK_CLOSER); return; }
+        recordStudentTurn(listener);
+        playNpcReply(listener, channel, reply, labelOverride);
         if (reply.fallback) showToast('Using a scripted reply while AI is unavailable.');
       } catch (err) {
         if (!isCurrent()) return;
-        playNpcReply(characterId, channel, fallbackNpc(characterId, userMessage, memoryRef.current, triggerEvent, visitorWaitSeconds), labelOverride);
+        const listener = channel === 'desk' && space ? selectConversationTarget(space)?.id : characterId;
+        if (!listener) { showToast(WALK_CLOSER); return; }
+        recordStudentTurn(listener);
+        playNpcReply(listener, channel, fallbackNpc(listener, userMessage, memoryRef.current, triggerEvent, visitorWaitSeconds), labelOverride);
         showToast('Using a scripted reply while the server is unavailable.');
       } finally {
         if (isCurrent()) setIsNpcThinking(false);
@@ -575,7 +613,8 @@ export default function App() {
   queryNpcRef.current = queryNpc;
 
   // Start a new role session (Laptop starts on desk & OFF, user starts right in workspace)
-  const startRole = useCallback((role: RoleType) => {
+  // Fresh session for a role. 'select' returns to the career chooser with the office behind it.
+  const startRole = useCallback((role: RoleType, nextPhase: 'office' | 'select' = 'office') => {
     sessionScope.reset();
     callScope.reset();
     voiceEngine.stopSpeaking();
@@ -606,13 +645,14 @@ export default function App() {
     setNotesPanelOpen(false);
     setFinalizeConfirmOpen(false);
     setHdmiHeld(false);
+    setLaptopPlaced(false);
     setSmartphoneHeld(false);
     setCameraPreset('desk');
     setViewMode('first');
     setEvaluationReport(null);
     setErrorBanner(null);
     setToastNotice(null);
-    setPhase('office');
+    setPhase(nextPhase);
   }, [sessionScope, callScope, setActivePhoneTarget]);
 
   // Shift timer
@@ -759,11 +799,29 @@ export default function App() {
     voiceEngine.playPhoneConnectClick(false);
     setHdmiHeld(true);
     showToast(
-      memoryRef.current.laptopState === 'carrying'
-        ? 'Cable in hand. Click the table to set your laptop down and plug it in.'
-        : 'Cable in hand, but it only reaches around the table. Bring your laptop here.'
+      memoryRef.current.laptopState !== 'carrying'
+        ? 'Cable in hand, but it only reaches around the table. Bring your laptop here.'
+        : laptopPlacedRef.current
+          ? 'Cable in hand. Click your laptop to plug it in.'
+          : 'Cable in hand. Click the table to set your laptop down.'
     );
   }, [showToast]);
+
+  // Step 1 at the table: put the laptop down. The cable goes in as a separate step.
+  const handlePlaceLaptopOnTable = useCallback(() => {
+    if (memoryRef.current.laptopState !== 'carrying' || laptopPlacedRef.current) return;
+    voiceEngine.playPhoneConnectClick(false);
+    setLaptopPlaced(true);
+    showToast(hdmiHeldRef.current
+      ? 'Laptop is on the table. Click it to plug the cable in.'
+      : 'Laptop is on the table. Now pick up the loose end of the HDMI cable.');
+  }, [showToast]);
+
+  const handlePickUpPlacedLaptop = useCallback(() => {
+    if (!ensureInReach('meeting_laptop', 'Your laptop')) return;
+    setLaptopPlaced(false);
+    showToast('Laptop back in your hands.');
+  }, [ensureInReach, showToast]);
 
   const handleHdmiDropped = useCallback(() => {
     setHdmiHeld(false);
@@ -775,12 +833,17 @@ export default function App() {
       showToast('Bring your laptop from your desk first.');
       return;
     }
+    if (!laptopPlacedRef.current) {
+      showToast('Set your laptop down on the table first.');
+      return;
+    }
     if (!hdmiHeldRef.current) {
       showToast('Pick up the loose end of the HDMI cable first. It is next to the hub.');
       return;
     }
     voiceEngine.playPhoneConnectClick(false);
     setHdmiHeld(false);
+    setLaptopPlaced(false);
     setPcPoweredOn((prev) => ({ ...prev, desk: true }));
     setMemory((prev) => ({ ...prev, laptopState: 'meeting_table' }));
     showToast('Plugged in. Your slides are on the big screen.');
@@ -790,6 +853,7 @@ export default function App() {
     if (!ensureInReach('meeting_laptop', 'Your laptop')) return;
     voiceEngine.playPhoneConnectClick(true);
     setHdmiHeld(false);
+    setLaptopPlaced(false);
     setMemory((prev) => ({ ...prev, laptopState: 'carrying' }));
     showToast('Unplugged. Your laptop is in your hands.');
   }, [ensureInReach, showToast]);
@@ -880,6 +944,10 @@ export default function App() {
     [meetingSpeakerTurn, playNpcReply, sessionScope, showToast, setMemory]
   );
 
+  const readConversationSpace = useCallback(() => worldRef.current?.conversationSpace() ??
+    recoveryDeskSpace(memoryRef.current.role, (Object.keys(directives) as SceneCharacterId[]).filter(id =>
+      directives[id].location === 'desk' || directives[id].location === 'visitor_chair')), [directives]);
+
   // Calls use speech by default, with optional typed-call accessibility.
   const handleStudentSpeech = useCallback(
     (utterance: string, viaVoice: boolean) => {
@@ -901,28 +969,16 @@ export default function App() {
       }
 
       // Talk to whoever can actually hear you: nearest NPC in range with no wall in between.
-      const space = worldRef.current?.conversationSpace();
-      let targetChar: CharacterId | null = null;
-      if (space) {
-        targetChar = selectConversationTarget(space)?.id ?? null;
-      } else {
-        // No 3D scene: only someone already at your desk can hear you.
-        targetChar = activeSpeaker?.channel === 'desk' ? activeSpeaker.id
-          : (Object.keys(directives) as SceneCharacterId[]).find((id) =>
-              directives[id].location === 'desk' || directives[id].location === 'visitor_chair') ?? null;
-      }
-      if (!targetChar) {
-        showToast(WALK_CLOSER);
-        return;
-      }
+      const space = readConversationSpace();
+      const targetChar = selectConversationTarget(space)?.id ?? null;
 
       const waited =
-        visitorWaitRef.current.id === targetChar
+        targetChar && visitorWaitRef.current.id === targetChar
           ? Math.max(0, memoryRef.current.elapsedSeconds - visitorWaitRef.current.sinceSec)
           : 0;
       queryNpc(targetChar, 'desk', clean, undefined, undefined, waited, space);
     },
-    [cameraPreset, activePhoneTarget, activeSpeaker, directives, queryNpc, submitMeetingPitch, showToast, typedCalls]
+    [cameraPreset, activePhoneTarget, readConversationSpace, queryNpc, submitMeetingPitch, typedCalls]
   );
 
   // Toggle Web Speech API mic
@@ -1106,6 +1162,10 @@ export default function App() {
         return;
       }
       if (target === 'meeting_table') {
+        handlePlaceLaptopOnTable();
+        return;
+      }
+      if (target === 'meeting_laptop') {
         handlePlugLaptopIntoHdmi();
         return;
       }
@@ -1135,27 +1195,32 @@ export default function App() {
         return;
       }
 
-      // Clicked a character you are standing next to: they stay where they are and talk to you.
+      const space = readConversationSpace();
+      const listener = selectConversationTarget(space)?.id;
+      if (!listener) { showToast(WALK_CLOSER); return; }
       setActivePcId(null);
       setPhoneOpen(false);
       setHandbookOpen(false);
       if (cameraPreset !== 'meeting') setCameraPreset('visitor');
       const waited =
-        visitorWaitRef.current.id === target
+        visitorWaitRef.current.id === listener
           ? Math.max(0, memoryRef.current.elapsedSeconds - visitorWaitRef.current.sinceSec)
           : 0;
-      const trigger = memoryRef.current.role === 'analyst' && (target === 'customer_handicraft' || target === 'customer_cafe')
+      const trigger = memoryRef.current.role === 'analyst' && (listener === 'customer_handicraft' || listener === 'customer_cafe')
         ? 'analyst_client_followup_visit'
         : 'player_clicked_character';
-      queryNpc(target, 'desk', '', trigger, undefined, waited, worldRef.current?.conversationSpace());
+      queryNpc(listener, 'desk', '', trigger, undefined, waited, space);
     },
     [
       cameraPreset,
       handleEnterMeeting,
       handlePlugLaptopIntoHdmi,
+      handlePlaceLaptopOnTable,
       handlePutLaptopOnDesk,
       handleTakeHdmiCable,
+      readConversationSpace,
       queryNpc,
+      showToast,
     ]
   );
 
@@ -1219,6 +1284,7 @@ export default function App() {
         role={memory.role}
         report={evaluationReport}
         onTryOtherRole={startRole}
+        onBackToSelect={() => startRole(memory.role, 'select')}
         onReplay={() => startRole(memory.role)}
         memory={memory}
         onReflection={reflection => setMemory(prev => ({ ...prev, reflection }))}
@@ -1232,6 +1298,7 @@ export default function App() {
       data-role={memory.role}
       data-view={viewMode}
       data-laptop={memory.laptopState}
+      data-laptop-placed={laptopPlaced ? 'true' : 'false'}
       className="relative w-screen h-screen overflow-hidden bg-stone-200 select-none"
     >
       {/* 100% Full-Viewport 3D Office Canvas (Visible behind semi-transparent start screen too!) */}
@@ -1250,6 +1317,7 @@ export default function App() {
         deskPcScreen={deskPcScreen}
         sidePcScreen={sidePcScreen}
         laptopState={memory.laptopState}
+        laptopPlaced={laptopPlaced}
         hdmiStage={hdmiStage}
         smartphoneHeld={smartphoneHeld}
         objective={phase === 'office' ? objective : null}
@@ -1289,7 +1357,7 @@ export default function App() {
       )}
 
       {/* Small carried-laptop chip under the task guide */}
-      {phase === 'office' && memory.laptopState === 'carrying' && !pcOpen && (
+      {phase === 'office' && memory.laptopState === 'carrying' && !laptopPlaced && !pcOpen && (
         <div className="fixed top-[7.25rem] left-4 z-30 bg-stone-950/72 border border-white/10 text-stone-100 rounded-lg pl-2.5 pr-1.5 py-1 shadow flex items-center gap-2 text-[11.5px]">
           <Laptop className="w-3.5 h-3.5 text-sky-300 shrink-0" />
           <span>Carrying laptop</span>
@@ -1457,6 +1525,8 @@ export default function App() {
           dialedNumber={dialedNumber}
           onDialInput={(digit) => {
             voiceEngine.playDtmfTone(digit);
+            // During a call the keys only send tones; they do not edit the number for the next call.
+            if (activePhoneRef.current) return;
             setDialedNumber((prev) => (prev.length < 15 ? prev + digit : prev));
           }}
           onSetDialedNumber={(val) => setDialedNumber(val)}
@@ -1603,6 +1673,8 @@ export default function App() {
           slides={meetingSlides}
           activeSlideIndex={memory.activeSlideIndex}
           laptopState={memory.laptopState}
+          laptopPlaced={laptopPlaced}
+          onPickUpLaptop={handlePickUpPlacedLaptop}
           hdmiHeld={hdmiHeld}
           onUnplugLaptop={handleUnplugLaptopFromHdmi}
           onChangeSlide={(idx) =>
