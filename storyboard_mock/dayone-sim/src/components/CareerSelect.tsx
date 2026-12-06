@@ -2,15 +2,16 @@ import type { RoleType } from '../types/simulation';
 
 interface CareerSelectProps {
   onSelectRole: (role: RoleType) => void;
+  onSelectDoctor: () => void;
 }
 
-export function CareerSelect({ onSelectRole }: CareerSelectProps) {
+export function CareerSelect({ onSelectRole, onSelectDoctor }: CareerSelectProps) {
   return (
     <main
       aria-label="Career Sim Start Screen"
       className="fixed inset-0 z-40 bg-stone-950/32 flex flex-col items-center justify-center px-6 py-10"
     >
-      <div className="flex flex-col items-center gap-10 max-w-lg w-full">
+      <div className="flex flex-col items-center gap-10 max-w-3xl w-full">
         {/* Clean Tall Condensed Display Title (White + Black, NO heavy 3D black shadow behind) */}
         <h1
           aria-label="CAREER SIM"
@@ -24,8 +25,8 @@ export function CareerSelect({ onSelectRole }: CareerSelectProps) {
           </span>
         </h1>
 
-        {/* Only Two Clean Buttons */}
-        <div className="flex flex-col sm:flex-row items-center justify-center gap-3.5 w-full">
+        {/* Three Clean Career Buttons */}
+        <div className="flex flex-col sm:flex-row flex-wrap items-center justify-center gap-3.5 w-full">
           <button
             type="button"
             onClick={() => onSelectRole('sales')}
@@ -40,6 +41,14 @@ export function CareerSelect({ onSelectRole }: CareerSelectProps) {
             className="w-full sm:w-auto min-w-[215px] px-7 py-3.5 rounded-xl bg-stone-950 hover:bg-stone-900 text-white border border-white/25 font-bold text-sm tracking-tight shadow-lg active:scale-[0.99] transition-all cursor-pointer"
           >
             Become a Product Analyst
+          </button>
+
+          <button
+            type="button"
+            onClick={onSelectDoctor}
+            className="w-full sm:w-auto min-w-[215px] px-7 py-3.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white border border-teal-200/35 font-bold text-sm tracking-tight shadow-lg active:scale-[0.99] transition-all cursor-pointer"
+          >
+            Become a Doctor
           </button>
         </div>
 

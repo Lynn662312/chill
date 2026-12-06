@@ -3,6 +3,7 @@ import type { Request, Response } from 'express';
 import type { CharacterId, NpcResponsePayload, SimulationMemory } from '../src/types/simulation.ts';
 import { ClipCache } from './clip-cache.ts';
 import { ElevenLabsTtsBridge, type Voice } from './ttsBridge.ts';
+import type { DoctorSpeakerId } from '../doctorPrompts.ts';
 import profiles from '../../../ai/voices.json' with { type: 'json' };
 
 // Office visitors and their corresponding phone leads share a voice.
@@ -11,6 +12,14 @@ const voices: Partial<Record<CharacterId, Voice>> = {
   customer_handicraft: profiles['customer-bakery'], lead_29: profiles['customer-bakery'],
   customer_cafe: profiles['customer-cafe'], lead_37: profiles['customer-cafe'],
   customer_furniture: profiles['customer-furniture'], lead_44: profiles['customer-furniture'],
+};
+const doctorVoices: Record<DoctorSpeakerId, Voice> = {
+  'dr-tan': profiles['dr-tan'],
+  'dr-farah': profiles['dr-farah'],
+  'nurse-aina': profiles['nurse-aina'],
+  'nurse-ravi': profiles['nurse-ravi'],
+  'nurse-mei': profiles['nurse-mei'],
+  'patient-lim': profiles['patient-lim'],
 };
 const rejectorVoices = [
   profiles['rejector-ah-seng'], profiles['rejector-auntie-bee'], profiles['rejector-bro-kevin'],
@@ -55,6 +64,27 @@ export class DialogueAudio {
     if (this.lines.size >= 512) this.lines.delete(this.lines.keys().next().value!);
     const audioId = randomUUID();
     this.lines.set(audioId, { owner, shift: memory.startedAt, role: memory.role, expires: now + 600_000, text, voice });
+    return { audioId };
+  }
+
+  issueDoctorLine(req: Request, res: Response, speaker: DoctorSpeakerId, rawText: string) {
+    if (!this.env.ELEVENLABS_API_KEY?.trim()) return {};
+    const voice = doctorVoices[speaker];
+    if (!voice) return {};
+    const text = rawText.replace(/[*\x60#]/g, '').replace(/_+/g, ' ').trim().slice(0, 600);
+    if (!text) return {};
+    let owner = browserId(req);
+    if (!owner) {
+      owner = randomUUID();
+      res.cookie('careersim_voice', owner, { httpOnly: true, sameSite: 'strict', secure: req.secure, path: '/api' });
+    }
+    const now = Date.now();
+    for (const [id, line] of this.lines) {
+      if (line.expires <= now) this.lines.delete(id);
+    }
+    if (this.lines.size >= 512) this.lines.delete(this.lines.keys().next().value!);
+    const audioId = randomUUID();
+    this.lines.set(audioId, { owner, shift: 0, role: 'doctor', expires: now + 600_000, text, voice });
     return { audioId };
   }
 

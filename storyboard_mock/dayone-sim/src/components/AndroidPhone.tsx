@@ -75,7 +75,7 @@ export function AndroidPhone({
   paused = false,
   memory,
   activeCallLabel,
-  typedCalls = false,
+  typedCalls = true,
   isCallerSpeaking,
   onPlaceCall,
   onHangUp,
@@ -140,7 +140,7 @@ export function AndroidPhone({
         sender: 'them',
         text:
           memory.role === 'sales'
-            ? 'Morning, welcome on board. Use the mic on calls, or enable typing in Notes. Bring your laptop to the glass meeting room for the pitch at 9:20.'
+            ? 'Morning, welcome on board. You can use the mic or type on calls. Bring your laptop to the glass meeting room for the pitch at 9:20.'
             : 'Morning, welcome on board. Alex left client_requests.txt on your laptop. Put your plan in notes.txt, then bring your laptop to the glass meeting room at 9:20.',
         time: '8:58 AM',
       },
@@ -489,7 +489,7 @@ export function AndroidPhone({
                     </p>
                   </div>
                   <p className="text-[11px] text-amber-300 bg-amber-500/15 border border-amber-500/35 rounded-xl px-3 py-2">
-                    {typedCalls ? 'Speak or type in the talk bar.' : 'Voice only. Tap the mic to talk.'}
+                    {typedCalls ? 'Speak with mic or type in the talk bar.' : 'Voice only. Tap the mic to talk.'}
                   </p>
                   <button
                     type="button"

@@ -17,9 +17,15 @@ const BASE_VOICE_PROFILES: Record<string, VoiceProfile> = {
   lead_29: { pitch: 1.12, rate: 0.96, preferFemale: true },
   lead_37: { pitch: 0.96, rate: 1.16, preferFemale: false },
   lead_44: { pitch: 0.78, rate: 1.04, preferFemale: false },
+  'dr-tan': { pitch: 0.86, rate: 0.98, preferFemale: false },
+  'dr-farah': { pitch: 1.06, rate: 1.04, preferFemale: true },
+  'nurse-aina': { pitch: 1.1, rate: 1.02, preferFemale: true },
+  'nurse-ravi': { pitch: 0.92, rate: 1.0, preferFemale: false },
+  'nurse-mei': { pitch: 1.08, rate: 1.04, preferFemale: true },
+  'patient-lim': { pitch: 0.94, rate: 0.96, preferFemale: false },
 };
 
-function getVoiceProfile(characterId: CharacterId): VoiceProfile {
+function getVoiceProfile(characterId: string): VoiceProfile {
   if (BASE_VOICE_PROFILES[characterId]) {
     return BASE_VOICE_PROFILES[characterId];
   }
@@ -274,7 +280,7 @@ class VoiceAndAudioEngine {
   }
 
   public speakAsCharacter(
-    characterId: CharacterId,
+    characterId: CharacterId | string,
     text: string,
     options: {
       audioId?: string;
@@ -346,12 +352,12 @@ class VoiceAndAudioEngine {
     }
   }
 
-  public repeatSpeech(characterId?: CharacterId, text?: string, audioId?: string, isPhone?: boolean): void {
+  public repeatSpeech(characterId?: CharacterId | string, text?: string, audioId?: string, isPhone?: boolean): void {
     if (this.replay) this.replay();
     else if (characterId && text) this.speakAsCharacter(characterId, text, { audioId, isPhone });
   }
 
-  private speakInBrowser(characterId: CharacterId, cleanText: string, isPhone: boolean, start: () => void, finish: () => void) {
+  private speakInBrowser(characterId: CharacterId | string, cleanText: string, isPhone: boolean, start: () => void, finish: () => void) {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
       start();
       const approxMs = Math.min(5000, Math.max(1200, cleanText.length * 45));

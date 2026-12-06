@@ -1,0 +1,47 @@
+name: Dr. Farah
+id: dr-farah
+model: model.vrm
+tags: [character, medical, anaesthetist, consultant]
+idle_action: Idle_Stand
+procedural: true
+persona: persona.md
+brain:
+  - provider: openai
+    model: gpt-5.4-mini
+    api_key: "$OPENAI_API_KEY"
+    think: false
+    timeout_ms: 10000
+ai:
+  enabled: true
+  max_tokens: 180
+  history: 8
+  temperature: 0.65
+  actions:
+    - Idle_Stand
+    - Walk
+    - Talk_Gesture
+    - Nod_Agree
+    - Shake_Head_No
+    - Point_Right
+  expressions:
+    - neutral
+    - happy
+    - concerned
+    - strict
+alias:
+  stand: Idle_Stand
+  walk: Walk
+  talk: Talk_Gesture
+  nod: Nod_Agree
+  shake: Shake_Head_No
+voice:
+  provider: elevenlabs
+  api_key: "$ELEVENLABS_API_KEY"
+  voice_id: Xb7hH8MSUJpSbSDYk0k2
+  model: eleven_flash_v2_5
+  speed: 1.05
+  fallback:
+    preset: woman
+    pitch: 1.04
+    rate: 1.02
+    lang: en-GB

@@ -1,0 +1,39 @@
+name: Mr. Lim Wei Jie
+id: patient-lim
+model: model.vrm
+tags: [character, medical, patient]
+idle_action: Idle_Stand
+procedural: true
+persona: persona.md
+brain:
+  - provider: openai
+    model: gpt-5.4-mini
+    api_key: "$OPENAI_API_KEY"
+    think: false
+    timeout_ms: 10000
+ai:
+  enabled: true
+  max_tokens: 160
+  history: 6
+  temperature: 0.72
+  actions:
+    - Idle_Stand
+    - Nod_Agree
+  expressions:
+    - neutral
+    - anxious
+    - relieved
+alias:
+  stand: Idle_Stand
+  nod: Nod_Agree
+voice:
+  provider: elevenlabs
+  api_key: "$ELEVENLABS_API_KEY"
+  voice_id: iP95p4xoKVk53GoZ742B
+  model: eleven_flash_v2_5
+  speed: 0.98
+  fallback:
+    preset: man
+    pitch: 0.90
+    rate: 0.96
+    lang: en-SG

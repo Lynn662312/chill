@@ -159,3 +159,26 @@ test('voice player handles MP3, native fallback, repeat and cancellation without
   voiceEngine.repeatSpeech();
   assert.equal(utterances.length, 2);
 });
+
+test('doctor simulation characters route to their tailored ElevenLabs voices via /api/doctor/respond and /api/doctor/speak', async t => {
+  const { post, play, upstream } = await speechServer(t);
+  const expected = [
+    ['dr-tan', 'onwK4e9ZLuTAKqWW03F9'],
+    ['dr-farah', 'Xb7hH8MSUJpSbSDYk0k2'],
+    ['nurse-aina', 'hpp4J3VqNfWAUOO0d1Us'],
+    ['nurse-ravi', 'cjVigY5qzO86Huf0OWal'],
+    ['nurse-mei', 'XrExE9yKIg1WjnnlVkGX'],
+    ['patient-lim', 'iP95p4xoKVk53GoZ742B'],
+  ];
+  for (const [speaker, voiceId] of expected) {
+    const reply = await post('doctor/respond', { speaker, userMessage: 'Good morning, how is Mr. Lim doing?' });
+    assert.ok(reply.spokenResponse && reply.audioId, `Missing reply or audioId for ${speaker}`);
+    const audioRes = await play(reply.audioId);
+    assert.equal(audioRes.status, 200);
+    assert.equal(new URL(upstream.at(-1).url).pathname.split('/').at(-1), voiceId);
+  }
+  const cue = await post('doctor/speak', { speaker: 'dr-farah', text: 'All four lignocaine wheals are in. Vitals steady.' });
+  assert.ok(cue.audioId);
+  assert.equal((await play(cue.audioId)).status, 200);
+  assert.equal(new URL(upstream.at(-1).url).pathname.split('/').at(-1), 'Xb7hH8MSUJpSbSDYk0k2');
+});

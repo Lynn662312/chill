@@ -1,0 +1,21 @@
+name: Junior Doctor (House Officer)
+id: doctor-player
+model: model.vrm
+tags: [character, medical, player, house_officer]
+idle_action: Idle_Stand
+procedural: true
+persona: persona.md
+ai:
+  enabled: false
+  actions:
+    - Idle_Stand
+    - Walk
+    - Walk_Fast
+    - Talk_Gesture
+    - Nod_Agree
+voice:
+  provider: elevenlabs
+  api_key: "$ELEVENLABS_API_KEY"
+  voice_id: bIHbv24MWmeRgasZH58o
+  model: eleven_flash_v2_5
+  speed: 1.02

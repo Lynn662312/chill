@@ -74,7 +74,7 @@ export function HandbookModal({ role, tasks, onClose }: HandbookModalProps) {
                   <strong className="text-stone-950">Apex Agency:</strong> 555-0100, ask for the next 25 numbers
                 </p>
                 <p>
-                  <strong className="text-stone-950">Calls:</strong> tap the mic, or enable typing in Notes
+                  <strong className="text-stone-950">Calls:</strong> speak with the mic or type directly in the talk bar
                 </p>
               </>
             ) : (

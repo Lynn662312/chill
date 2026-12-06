@@ -1,0 +1,44 @@
+name: Nurse Mei
+id: nurse-mei
+model: model.vrm
+tags: [character, medical, nurse, scrub_nurse]
+idle_action: Idle_Stand
+procedural: true
+persona: persona.md
+brain:
+  - provider: openai
+    model: gpt-5.4-mini
+    api_key: "$OPENAI_API_KEY"
+    think: false
+    timeout_ms: 10000
+ai:
+  enabled: true
+  max_tokens: 180
+  history: 8
+  temperature: 0.65
+  actions:
+    - Idle_Stand
+    - Talk_Gesture
+    - Nod_Agree
+    - Shake_Head_No
+    - Thumbs_Up_Praise
+  expressions:
+    - neutral
+    - happy
+    - serious
+alias:
+  stand: Idle_Stand
+  talk: Talk_Gesture
+  nod: Nod_Agree
+  shake: Shake_Head_No
+voice:
+  provider: elevenlabs
+  api_key: "$ELEVENLABS_API_KEY"
+  voice_id: XrExE9yKIg1WjnnlVkGX
+  model: eleven_flash_v2_5
+  speed: 1.06
+  fallback:
+    preset: woman
+    pitch: 1.06
+    rate: 1.04
+    lang: en-US

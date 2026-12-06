@@ -3,6 +3,14 @@ import { Router, type Response } from 'express';
 import { localSpeechConfig, providerHealth } from './config.ts';
 import { createAIProvider, providerFailureReason, type AIProvider, type StructuredRequest } from './providers.ts';
 import { buildNpcSystemInstruction, buildMeetingInterrogationInstruction, npcResponseSchema } from './prompts.ts';
+import {
+  buildDoctorSystemInstruction,
+  DOCTOR_SPEAKER_META,
+  doctorResponseSchema,
+  fallbackDoctorReply,
+  isDoctorSpeakerId,
+  type DoctorContext,
+} from './doctorPrompts.ts';
 import { feedbackOptions, feedbackSchema, gradingContext, gradingHistory } from './grading.ts';
 import { DialogueAudio } from './speech/dialogueAudio.ts';
 import { readMemory, validSpace } from './validation.ts';
@@ -230,6 +238,68 @@ export function simulationApi(options: ApiOptions = {}) {
       return res.json({ ...deterministic, fallback: true, fallbackReason: providerFailureReason(error) });
     }
   });
+  // Doctor simulation interactive AI dialogue + ElevenLabs speech routes.
+  router.post('/doctor/respond', async (req, res) => {
+    const body = req.body ?? {};
+    const rawSpeaker: unknown = body.speaker;
+    if (!isDoctorSpeakerId(rawSpeaker)) {
+      return res.status(400).json({ error: 'Valid hospital speaker is required.' });
+    }
+    const speaker = rawSpeaker;
+    const userMessage = typeof body.userMessage === 'string' ? body.userMessage.slice(0, 2000) : '';
+    const triggerEvent = typeof body.triggerEvent === 'string' ? body.triggerEvent.slice(0, 100) : '';
+    const context: DoctorContext = body.context && typeof body.context === 'object' ? body.context : {};
+
+    let reply: { spokenResponse: string; emotion: string };
+    let fallbackReason: string | undefined;
+    try {
+      const generated = await generate(res, {
+        contents: userMessage.trim()
+          ? `The junior doctor says: ${JSON.stringify(userMessage.trim())}`
+          : `Respond concisely to the current clinical event: ${triggerEvent || 'greeting'}.`,
+        systemInstruction: buildDoctorSystemInstruction(speaker, context, triggerEvent),
+        schemaName: 'doctor_reply',
+        responseSchema: doctorResponseSchema,
+      });
+      const spoken = typeof generated.spokenResponse === 'string' ? simplifySpokenText(generated.spokenResponse) : '';
+      if (!spoken.trim()) throw new Error('Provider returned empty speech.');
+      reply = {
+        spokenResponse: spoken,
+        emotion: typeof generated.emotion === 'string' ? generated.emotion : 'neutral',
+      };
+    } catch (error) {
+      if (res.destroyed) return;
+      fallbackReason = providerFailureReason(error);
+      reply = fallbackDoctorReply(speaker, userMessage, context, triggerEvent);
+    }
+
+    const meta = DOCTOR_SPEAKER_META[speaker];
+    return res.json({
+      speaker,
+      speakerName: meta.name,
+      speakerRole: meta.role,
+      spokenResponse: reply.spokenResponse,
+      emotion: reply.emotion,
+      fallback: Boolean(fallbackReason),
+      fallbackReason,
+      ...audio.issueDoctorLine(req, res, speaker, reply.spokenResponse),
+    });
+  });
+
+  router.post('/doctor/speak', (req, res) => {
+    const body = req.body ?? {};
+    const rawSpeaker: unknown = body.speaker;
+    if (!isDoctorSpeakerId(rawSpeaker) || typeof body.text !== 'string' || !body.text.trim()) {
+      return res.status(400).json({ error: 'Valid hospital speaker and text are required.' });
+    }
+    const text = simplifySpokenText(body.text).slice(0, 600);
+    return res.json({
+      speaker: rawSpeaker,
+      text,
+      ...audio.issueDoctorLine(req, res, rawSpeaker, text),
+    });
+  });
+
   // The separate character prototype uses different sessions, rosters and hearing rules.
   router.use((_req, res) => res.status(404).json({ error: 'Unknown simulation endpoint.' }));
   return router;

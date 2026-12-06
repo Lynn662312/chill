@@ -20,7 +20,7 @@ const SECTIONS = [
     title: 'Speak, Mic & Type',
     items: [
       { keys: 'Mic Button', desc: 'Speak to nearby colleagues, phone callers, or Richard & Elena (includes automatic audio-recording fallback if browser Speech Recognition is blocked)' },
-      { keys: 'Type Box + Send', desc: 'Type replies at your desk, use Type instead in meetings, or enable "Allow typing during phone calls" in Notes' },
+      { keys: 'Type Box + Send', desc: 'Type replies anytime — at your desk, during phone calls, or while presenting in meetings' },
       { keys: 'Repeat', desc: 'Replay the last spoken line from any colleague or caller' },
     ],
   },

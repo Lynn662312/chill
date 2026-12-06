@@ -17,6 +17,7 @@ import {
 import { voiceEngine } from './audio/voiceEngine';
 import { AndroidPhone } from './components/AndroidPhone';
 import { CareerSelect } from './components/CareerSelect';
+import { DoctorSimulation } from './doctor/DoctorSimulation';
 import { DeskPhoneHUD } from './components/DeskPhoneHUD';
 import { EvaluationReportView } from './components/EvaluationReportView';
 import { LearningJournal } from './components/LearningJournal';
@@ -91,17 +92,19 @@ function createInitialDirectives(role: RoleType): Record<SceneCharacterId, Scene
 }
 
 export default function App() {
-  // Support ?autostart=1&role=sales|analyst for direct entry
+  // Support ?autostart=1&role=sales|analyst|doctor for direct entry
   const initialQuery = useMemo(() => {
-    if (typeof window === 'undefined') return { autostart: false, role: 'sales' as RoleType };
+    if (typeof window === 'undefined') return { autostart: false, role: 'sales' as RoleType, startDoctor: false };
     const params = new URLSearchParams(window.location.search);
     const autostart = params.get('autostart') === '1';
-    const roleParam = params.get('role') === 'analyst' ? 'analyst' : 'sales';
-    return { autostart, role: roleParam as RoleType };
+    const rawRole = params.get('role');
+    const startDoctor = autostart && rawRole === 'doctor';
+    const roleParam = rawRole === 'analyst' ? 'analyst' : 'sales';
+    return { autostart, role: roleParam as RoleType, startDoctor };
   }, []);
 
-  const [phase, setPhase] = useState<'select' | 'office' | 'evaluating' | 'report'>(
-    initialQuery.autostart ? 'office' : 'select'
+  const [phase, setPhase] = useState<'select' | 'office' | 'doctor' | 'evaluating' | 'report'>(
+    initialQuery.startDoctor ? 'doctor' : initialQuery.autostart ? 'office' : 'select'
   );
   const [memory, setMemoryState] = useState<SimulationMemory>(() =>
     createInitialMemory(initialQuery.role)
@@ -119,7 +122,7 @@ export default function App() {
   const sessionScope = useMemo(() => new SessionScope(), []);
   const callScope = useMemo(() => new SessionScope(), []);
   const [sessionKey, setSessionKey] = useState(0);
-  const [typedCalls, setTypedCalls] = useState(false);
+  const [typedCalls, setTypedCalls] = useState(true);
   const [cameraPreset, setCameraPreset] = useState<CameraPreset>('desk');
   const [viewMode, setViewMode] = useState<ViewMode>('first');
 
@@ -709,7 +712,7 @@ export default function App() {
     setHdmiHeld(false);
     setLaptopPlaced(false);
     setSmartphoneHeld(false);
-    setTypedCalls(false);
+    setTypedCalls(true);
     hdmiHeldRef.current = false;
     laptopPlacedRef.current = false;
     worldRef.current = null;
@@ -1071,6 +1074,11 @@ export default function App() {
       }
 
       if (cameraPreset === 'meeting') {
+        if (!memoryRef.current.meetingStarted) {
+          patchDirective('boss', { location: 'meeting', action: 'walk_to_meeting' });
+          patchDirective('manager', { location: 'meeting', action: 'walk_to_meeting' });
+          setMemory((prev) => ({ ...prev, meetingStarted: true }));
+        }
         submitMeetingPitch(clean);
         return;
       }
@@ -1402,6 +1410,10 @@ export default function App() {
   // =========================================================================
   // SCREEN ROUTING
   // =========================================================================
+  if (phase === 'doctor') {
+    return <DoctorSimulation onExitToRoles={() => setPhase('select')} />;
+  }
+
   if (phase === 'report' && evaluationReport) {
     return (
       <EvaluationReportView
@@ -1456,8 +1468,17 @@ export default function App() {
         onHdmiDropped={handleHdmiDropped}
       />
 
-      {/* Semi-Transparent Start Screen Overlay ("CAREER SIM" + 2 Buttons) */}
-      {phase === 'select' && <CareerSelect onSelectRole={startRole} />}
+      {/* Semi-Transparent Start Screen Overlay ("CAREER SIM" + 3 Role Buttons) */}
+      {phase === 'select' && (
+        <CareerSelect
+          onSelectRole={startRole}
+          onSelectDoctor={() => {
+            voiceEngine.stopSpeaking();
+            voiceEngine.stopListening(false);
+            setPhase('doctor');
+          }}
+        />
+      )}
 
       {/* Top-Right Controls: Controls Manual (?), Pause/Settings, 1st/3rd View, End Day */}
       {phase === 'office' && (
@@ -1699,14 +1720,18 @@ export default function App() {
       {/* Simple Semi-Transparent Bottom Input Bar + Notes + Hold Android Phone */}
       {phase === 'office' && cameraPreset !== 'meeting' && !pcOpen && (
         <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-30 w-[min(94vw,660px)] flex flex-col gap-1.5">
-          {voiceOnlyCall && (
+          {isOnPhoneCall && (
             <div
               role="status"
-              data-testid="voice-only-call-banner"
+              data-testid={voiceOnlyCall ? 'voice-only-call-banner' : 'active-call-banner'}
               className="mx-auto px-3.5 py-1 rounded-full bg-amber-500/95 text-stone-950 text-xs font-bold flex items-center gap-1.5 shadow-lg"
             >
               <Mic className="w-3.5 h-3.5" />
-              <span>On a call. Voice only, so tap the mic to talk.</span>
+              <span>
+                {voiceOnlyCall
+                  ? 'On a call. Voice only, so tap the mic to talk.'
+                  : 'On a call — tap the mic or type below to talk.'}
+              </span>
             </div>
           )}
 
@@ -1847,7 +1872,14 @@ export default function App() {
           liveTranscriptPreview={interimSpeech}
           collectedWordsCount={collectedWordsCount}
           isProcessing={isNpcThinking}
-          onSendTypedPitch={(text) => submitMeetingPitch(text)}
+          onSendTypedPitch={(text) => {
+            if (!memoryRef.current.meetingStarted) {
+              patchDirective('boss', { location: 'meeting', action: 'walk_to_meeting' });
+              patchDirective('manager', { location: 'meeting', action: 'walk_to_meeting' });
+              setMemory((prev) => ({ ...prev, meetingStarted: true }));
+            }
+            submitMeetingPitch(text);
+          }}
           notesOpen={notesPanelOpen}
           onToggleNotes={() => setNotesPanelOpen((v) => !v)}
           canGenerateResults={canGenerateResults}

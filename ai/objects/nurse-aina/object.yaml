@@ -1,0 +1,46 @@
+name: Nurse Aina
+id: nurse-aina
+model: model.vrm
+tags: [character, medical, nurse, charge_nurse]
+idle_action: Idle_Stand
+procedural: true
+persona: persona.md
+brain:
+  - provider: openai
+    model: gpt-5.4-mini
+    api_key: "$OPENAI_API_KEY"
+    think: false
+    timeout_ms: 10000
+ai:
+  enabled: true
+  max_tokens: 180
+  history: 8
+  temperature: 0.72
+  actions:
+    - Idle_Stand
+    - Walk
+    - Talk_Gesture
+    - Nod_Agree
+    - Wave_Greeting
+    - Thumbs_Up_Praise
+  expressions:
+    - happy
+    - neutral
+    - encouraging
+alias:
+  stand: Idle_Stand
+  walk: Walk
+  talk: Talk_Gesture
+  nod: Nod_Agree
+  wave: Wave_Greeting
+voice:
+  provider: elevenlabs
+  api_key: "$ELEVENLABS_API_KEY"
+  voice_id: hpp4J3VqNfWAUOO0d1Us
+  model: eleven_flash_v2_5
+  speed: 1.04
+  fallback:
+    preset: woman
+    pitch: 1.08
+    rate: 1.00
+    lang: en-MY

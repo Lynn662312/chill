@@ -65,7 +65,7 @@ export function MeetingOverlay({
   const streamRef = useRef<MediaStream | null>(null);
   const [cameraOn, setCameraOn] = useState(false);
   const [cameraError, setCameraError] = useState(false);
-  const [showTypeBox, setShowTypeBox] = useState(false);
+  const [showTypeBox, setShowTypeBox] = useState(true);
   const [typedPitch, setTypedPitch] = useState('');
 
   const laptopConnected = laptopState === 'meeting_table';
@@ -224,7 +224,7 @@ export function MeetingOverlay({
             </div>
           )}
 
-          {!pitchStarted ? (
+          {!pitchStarted && (
             <button
               type="button"
               onClick={handleStartPresentation}
@@ -234,11 +234,13 @@ export function MeetingOverlay({
               <Camera className="w-3.5 h-3.5" />
               <span>Start pitch</span>
             </button>
-          ) : (
+          )}
+
+          {laptopConnected && (
             <button
               type="button"
               onClick={onToggleMic}
-              disabled={isProcessing || isTranscribing || !laptopConnected}
+              disabled={isProcessing || isTranscribing}
               className={`px-4 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 whitespace-nowrap cursor-pointer transition-colors disabled:opacity-45 ${
                 isListening
                   ? 'bg-red-600 hover:bg-red-500 text-white'
@@ -257,7 +259,7 @@ export function MeetingOverlay({
                 onClick={() => setShowTypeBox((v) => !v)}
                 className="px-3 py-2 rounded-lg bg-stone-800 hover:bg-stone-700 text-xs text-stone-200 whitespace-nowrap cursor-pointer"
               >
-                Type instead
+                {showTypeBox ? 'Hide text' : 'Type pitch'}
               </button>
               <button
                 type="button"
@@ -294,12 +296,12 @@ export function MeetingOverlay({
               aria-label="Type your presentation pitch"
               value={typedPitch}
               onChange={(e) => setTypedPitch(e.target.value)}
-              placeholder="Type what you want to say to Richard and Elena"
-              className="flex-1 min-w-[260px] rounded-lg bg-stone-950 border border-stone-700 px-3 py-2 text-xs text-stone-100 focus:outline-none focus:border-amber-500"
+              placeholder="Speak with the mic or type your pitch to Richard and Elena…"
+              className="flex-1 min-w-[260px] rounded-lg bg-stone-950 border border-stone-700 px-3 py-2 text-xs text-stone-100 focus:outline-none focus:border-amber-500 select-text"
             />
             <button
               type="submit"
-              disabled={isProcessing}
+              disabled={isProcessing || !typedPitch.trim()}
               aria-label="Send pitch"
               className="px-3 py-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50"
             >

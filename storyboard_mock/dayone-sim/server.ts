@@ -24,6 +24,7 @@ export async function createSimulationApp(options: ApiOptions & { serveFrontend?
   if (!(options.production ?? (process.env.NODE_ENV === 'production'))) {
     app.use('/models', express.static(path.resolve(__dirname, '../../background/public/models')));
     app.use('/models', express.static(path.resolve(__dirname, 'public/models')));
+    app.use('/textures', express.static(path.resolve(__dirname, 'public/textures')));
     app.use('/characters', express.static(path.resolve(__dirname, 'public/characters')));
     app.get(missingModel, (_req, res) => res.sendStatus(404));
     const { createServer: createViteServer } = await import('vite');

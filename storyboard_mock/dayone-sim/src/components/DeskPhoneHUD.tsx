@@ -53,7 +53,7 @@ export function DeskPhoneHUD({
   onHangUp,
   onClose,
   activeCallLabel,
-  typedCalls = false,
+  typedCalls = true,
   isCallerSpeaking,
   lastDialedNumber,
 }: DeskPhoneHUDProps) {
@@ -145,7 +145,7 @@ export function DeskPhoneHUD({
               </div>
               <p className="text-[11px] text-amber-300 flex items-center gap-1.5">
                 <Mic className="w-3.5 h-3.5 shrink-0" />
-                <span>{typedCalls ? 'Speak or type in the talk bar.' : 'Voice only. Tap the mic to talk.'}</span>
+                <span>{typedCalls ? 'Speak with mic or type in the talk bar.' : 'Voice only. Tap the mic to talk.'}</span>
               </p>
             </div>
           ) : (

@@ -13,5 +13,11 @@
   "rejector-boss-danny": {"id": "CwhRBWXzGAHq8TQ4Fs17", "model": "eleven_flash_v2_5", "speed": 1.02},
   "rejector-uncle-muthu": {"id": "nPczCjzI2devNBz1zQrb", "model": "eleven_flash_v2_5", "speed": 0.96},
   "rejector-miss-wendy": {"id": "XrExE9yKIg1WjnnlVkGX", "model": "eleven_flash_v2_5", "speed": 0.88},
-  "rejector-abang-farid": {"id": "iP95p4xoKVk53GoZ742B", "model": "eleven_flash_v2_5", "speed": 1.04}
+  "rejector-abang-farid": {"id": "iP95p4xoKVk53GoZ742B", "model": "eleven_flash_v2_5", "speed": 1.04},
+  "dr-tan": {"id": "onwK4e9ZLuTAKqWW03F9", "model": "eleven_flash_v2_5", "speed": 1.02},
+  "dr-farah": {"id": "Xb7hH8MSUJpSbSDYk0k2", "model": "eleven_flash_v2_5", "speed": 1.05},
+  "nurse-aina": {"id": "hpp4J3VqNfWAUOO0d1Us", "model": "eleven_flash_v2_5", "speed": 1.04},
+  "nurse-ravi": {"id": "cjVigY5qzO86Huf0OWal", "model": "eleven_flash_v2_5", "speed": 1.03},
+  "nurse-mei": {"id": "XrExE9yKIg1WjnnlVkGX", "model": "eleven_flash_v2_5", "speed": 1.06},
+  "patient-lim": {"id": "iP95p4xoKVk53GoZ742B", "model": "eleven_flash_v2_5", "speed": 0.98}
 }
