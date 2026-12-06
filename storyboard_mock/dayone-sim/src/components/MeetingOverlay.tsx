@@ -4,6 +4,7 @@ import {
   CameraOff,
   ChevronLeft,
   ChevronRight,
+  FileText,
   Laptop,
   Mic,
   MicOff,
@@ -23,11 +24,14 @@ interface MeetingOverlayProps {
   pitchStarted: boolean;
   onStartPitch: () => void;
   isListening: boolean;
+  isTranscribing?: boolean;
   onToggleMic: () => void;
   liveTranscriptPreview: string;
   collectedWordsCount: number;
   isProcessing: boolean;
   onSendTypedPitch: (text: string) => void;
+  notesOpen: boolean;
+  onToggleNotes: () => void;
   canGenerateResults: boolean;
   onGenerateResults: () => void;
   onReturnToDesk: () => void;
@@ -43,11 +47,14 @@ export function MeetingOverlay({
   pitchStarted,
   onStartPitch,
   isListening,
+  isTranscribing = false,
   onToggleMic,
   liveTranscriptPreview,
   collectedWordsCount,
   isProcessing,
   onSendTypedPitch,
+  notesOpen,
+  onToggleNotes,
   canGenerateResults,
   onGenerateResults,
   onReturnToDesk,
@@ -172,9 +179,12 @@ export function MeetingOverlay({
           </div>
         )}
 
-        {liveTranscriptPreview && (
+        {(liveTranscriptPreview || isListening || isTranscribing) && (
           <p className="text-xs text-amber-200/90 max-w-xl truncate">
-            {liveTranscriptPreview}
+            {liveTranscriptPreview ||
+              (isTranscribing
+                ? 'Transcribing your voice...'
+                : 'Listening... speak now, click Finish Speaking when done.')}
           </p>
         )}
 
@@ -219,7 +229,7 @@ export function MeetingOverlay({
             <button
               type="button"
               onClick={onToggleMic}
-              disabled={isProcessing || !laptopConnected}
+              disabled={(isProcessing || isTranscribing || !laptopConnected) && !isListening}
               className={`px-4 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 whitespace-nowrap cursor-pointer transition-colors disabled:opacity-45 ${
                 isListening
                   ? 'bg-red-600 hover:bg-red-500 text-white'
@@ -227,7 +237,9 @@ export function MeetingOverlay({
               }`}
             >
               {isListening ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
-              <span>{isListening ? 'Finish Speaking' : 'Speak Pitch'}</span>
+              <span>
+                {isListening ? 'Finish Speaking' : isTranscribing ? 'Transcribing...' : 'Speak Pitch'}
+              </span>
             </button>
           )}
 
@@ -249,6 +261,22 @@ export function MeetingOverlay({
               </button>
             </>
           )}
+
+          <button
+            type="button"
+            onClick={onToggleNotes}
+            aria-label="Toggle notes"
+            aria-pressed={notesOpen}
+            title="Notes (synced with Laptop notes.txt)"
+            className={`px-3 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
+              notesOpen
+                ? 'bg-amber-400 text-stone-950'
+                : 'bg-stone-800 hover:bg-stone-700 text-stone-200'
+            }`}
+          >
+            <FileText className="w-3.5 h-3.5" />
+            <span>Notes</span>
+          </button>
 
           <button
             type="button"

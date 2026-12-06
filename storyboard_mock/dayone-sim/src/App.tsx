@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Eye,
   FileText,
+  HelpCircle,
   Laptop,
   Mic,
   MicOff,
@@ -16,6 +17,7 @@ import { voiceEngine } from './audio/voiceEngine';
 import { DialogueTurns } from './logic/dialogueTurns';
 import { AndroidPhone } from './components/AndroidPhone';
 import { CareerSelect } from './components/CareerSelect';
+import { ControlsManualModal } from './components/ControlsManualModal';
 import { DeskPhoneHUD } from './components/DeskPhoneHUD';
 import { EvaluationReportView } from './components/EvaluationReportView';
 import { HandbookModal } from './components/HandbookModal';
@@ -109,6 +111,7 @@ export default function App() {
   const [androidOpen, setAndroidOpen] = useState(false);
   const [handbookOpen, setHandbookOpen] = useState(false);
   const [notesPanelOpen, setNotesPanelOpen] = useState(false);
+  const [manualOpen, setManualOpen] = useState(false);
   const [finalizeConfirmOpen, setFinalizeConfirmOpen] = useState(false);
 
   const [directives, setDirectives] = useState<Record<SceneCharacterId, SceneCharacterDirective>>(() =>
@@ -126,6 +129,8 @@ export default function App() {
 
   // Voice + Text Input Bar
   const [isListening, setIsListening] = useState(false);
+  const [isTranscribing, setIsTranscribing] = useState(false);
+  const [sttFallbackTypingUnlocked, setSttFallbackTypingUnlocked] = useState(false);
   const [interimSpeech, setInterimSpeech] = useState('');
   const [typedInput, setTypedInput] = useState('');
   const [isNpcThinking, setIsNpcThinking] = useState(false);
@@ -167,7 +172,7 @@ export default function App() {
   const meetingSlides = useMemo(() => getMeetingSlideDeck(memory), [memory]);
   const canGenerateResults = isResultsRecommended(memory);
   const pcOpen = activePcId !== null;
-  const controlsLocked = pcOpen || handbookOpen || finalizeConfirmOpen;
+  const controlsLocked = pcOpen || handbookOpen || finalizeConfirmOpen || manualOpen;
   const isOnPhoneCall = activePhoneTarget !== null;
 
   const collectedWordsCount = useMemo(() => {
@@ -219,25 +224,78 @@ export default function App() {
     setPcActiveApp((prev) => (prev[pcId] === title ? prev : { ...prev, [pcId]: title }));
   }, []);
 
-  // Press V to toggle 1st / 3rd person view when walking in office
+  // Press V to toggle 1st/3rd view, ? for Controls Manual, Esc to put down/close active overlay
   useEffect(() => {
     if (phase !== 'office') return;
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (manualOpen) {
+          setManualOpen(false);
+          return;
+        }
+        if (finalizeConfirmOpen) {
+          setFinalizeConfirmOpen(false);
+          return;
+        }
+        if (handbookOpen) {
+          setHandbookOpen(false);
+          return;
+        }
+        if (activePcId) {
+          setActivePcId(null);
+          if (cameraPreset !== 'meeting') setCameraPreset('desk');
+          return;
+        }
+        if (phoneOpen) {
+          setPhoneOpen(false);
+          setCameraPreset('desk');
+          return;
+        }
+        if (androidOpen) {
+          setAndroidOpen(false);
+          return;
+        }
+        if (notesPanelOpen) {
+          setNotesPanelOpen(false);
+          return;
+        }
+      }
+
       if (
-        controlsLocked ||
         e.target instanceof HTMLInputElement ||
         e.target instanceof HTMLTextAreaElement ||
         e.target instanceof HTMLSelectElement
       ) {
         return;
       }
+
+      if (e.key === '?' && !pcOpen && !handbookOpen && !finalizeConfirmOpen) {
+        e.preventDefault();
+        setManualOpen((v) => !v);
+        return;
+      }
+
+      if (controlsLocked) return;
+
       if (e.code === 'KeyV') {
         setViewMode((prev) => (prev === 'first' ? 'third' : 'first'));
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [phase, controlsLocked]);
+  }, [
+    phase,
+    controlsLocked,
+    manualOpen,
+    finalizeConfirmOpen,
+    handbookOpen,
+    activePcId,
+    cameraPreset,
+    phoneOpen,
+    androidOpen,
+    notesPanelOpen,
+    pcOpen,
+  ]);
 
   // Helper to update a single 3D character directive
   const patchDirective = useCallback(
@@ -438,6 +496,7 @@ export default function App() {
         if (channel === 'phone' && payload.action === 'hang_up') {
           voiceEngine.playPhoneConnectClick(true);
           setActivePhoneTarget(null);
+          setSttFallbackTypingUnlocked(false);
         }
       });
     },
@@ -547,7 +606,12 @@ export default function App() {
     setAndroidOpen(false);
     setHandbookOpen(false);
     setNotesPanelOpen(false);
+    setManualOpen(false);
     setFinalizeConfirmOpen(false);
+    setIsListening(false);
+    setIsTranscribing(false);
+    setSttFallbackTypingUnlocked(false);
+    setInterimSpeech('');
     setCameraPreset('desk');
     setViewMode('first');
     setEvaluationReport(null);
@@ -709,11 +773,13 @@ export default function App() {
     cancelDialogue();
     voiceEngine.stopListening();
     setIsListening(false);
+    setIsTranscribing(false);
     setActivePcId(null);
     setPhoneOpen(false);
     setHandbookOpen(false);
-    setNotesPanelOpen(false);
+    setManualOpen(false);
     setActivePhoneTarget(null);
+    setSttFallbackTypingUnlocked(false);
     setCameraPreset('meeting');
     patchDirective('boss', { location: 'meeting', action: 'walk_to_meeting' });
     patchDirective('manager', { location: 'meeting', action: 'walk_to_meeting' });
@@ -801,7 +867,7 @@ export default function App() {
       }
 
       if (activePhoneTarget) {
-        if (!viaVoice) {
+        if (!viaVoice && !sttFallbackTypingUnlocked) {
           setErrorBanner('Phone calls are Voice Mode Only! Tap the mic icon to talk.');
           return;
         }
@@ -834,10 +900,10 @@ export default function App() {
           : 0;
       queryNpc(targetChar, 'desk', clean, undefined, undefined, waited);
     },
-    [cameraPreset, activePhoneTarget, activeSpeaker, directives, queryNpc, submitMeetingPitch]
+    [cameraPreset, activePhoneTarget, sttFallbackTypingUnlocked, activeSpeaker, directives, queryNpc, submitMeetingPitch]
   );
 
-  // Toggle Web Speech API mic
+  // Toggle Speech-to-Text mic (Web Speech API + looser getUserMedia/MediaRecorder fallback)
   const handleToggleMic = useCallback(() => {
     if (isListening) {
       voiceEngine.stopListening(true);
@@ -846,30 +912,43 @@ export default function App() {
     }
 
     cancelDialogue();
+    setErrorBanner(null);
     setInterimSpeech('');
+    setIsTranscribing(false);
+
     const started = voiceEngine.startListening({
       continuous: cameraPreset === 'meeting',
       onInterim: (text) => setInterimSpeech(text),
+      onModeChange: (mode) => {
+        setIsTranscribing(mode === 'transcribing');
+      },
       onFinal: (finalText) => {
         setInterimSpeech('');
         setIsListening(false);
+        setIsTranscribing(false);
         handleStudentSpeech(finalText, true);
       },
-      onError: () => {
+      onNotice: (msg) => {
+        showToast(msg);
+      },
+      onError: (reason) => {
         setIsListening(false);
+        setIsTranscribing(false);
         setInterimSpeech('');
-        setErrorBanner('Microphone access is needed for Voice Mode. Check browser mic permissions.');
+        if (activePhoneTarget) {
+          setSttFallbackTypingUnlocked(true);
+        }
+        setErrorBanner(reason);
       },
       onEnd: () => {
         setIsListening(false);
+        setIsTranscribing(false);
       },
     });
     if (started) {
       setIsListening(true);
-    } else {
-      setErrorBanner('Voice recognition is unavailable in this browser.');
     }
-  }, [isListening, cameraPreset, handleStudentSpeech, cancelDialogue]);
+  }, [isListening, cameraPreset, activePhoneTarget, handleStudentSpeech, cancelDialogue, showToast]);
 
   // Pure Manual Phone Dialing (supports Desk Phone & Holdable Android Phone across all 50 leads + Agency!)
   const handlePlaceCall = useCallback(
@@ -885,6 +964,7 @@ export default function App() {
       }
       setActivePcId(null);
       setHandbookOpen(false);
+      setSttFallbackTypingUnlocked(false);
       setErrorBanner(null);
       voiceEngine.playPhoneRing();
 
@@ -1080,6 +1160,8 @@ export default function App() {
     setAndroidOpen(false);
     setHandbookOpen(false);
     setNotesPanelOpen(false);
+    setManualOpen(false);
+    setIsTranscribing(false);
     setPhase('evaluating');
     setErrorBanner(null);
 
@@ -1151,9 +1233,25 @@ export default function App() {
       {/* Semi-Transparent Start Screen Overlay ("CAREER SIM" + 2 Buttons) */}
       {phase === 'select' && <CareerSelect onSelectRole={startRole} />}
 
-      {/* Minimal Top-Right Controls ONLY: 1st/3rd View + End Day */}
+      {/* Minimal Top-Right Controls: Manual (?) + 1st/3rd View + End Day */}
       {phase === 'office' && (
         <header className="fixed top-4 right-4 z-30 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setManualOpen((v) => !v)}
+            aria-label="Controls Manual"
+            aria-expanded={manualOpen}
+            title="Controls Manual (?)"
+            className={`px-3 py-2 rounded-lg border text-xs font-bold flex items-center gap-1.5 shadow-lg whitespace-nowrap cursor-pointer transition-colors ${
+              manualOpen
+                ? 'bg-amber-400 border-amber-200 text-stone-950'
+                : 'bg-stone-900/80 hover:bg-stone-900 border-white/15 text-stone-100'
+            }`}
+          >
+            <HelpCircle className={`w-3.5 h-3.5 ${manualOpen ? 'text-stone-950' : 'text-sky-300'}`} />
+            <span>?</span>
+          </button>
+
           <button
             type="button"
             onClick={() => setViewMode((v) => (v === 'first' ? 'third' : 'first'))}
@@ -1277,7 +1375,11 @@ export default function App() {
       {notesPanelOpen && !pcOpen && (
         <aside
           aria-label="Notes"
-          className="fixed bottom-20 left-1/2 -translate-x-1/2 z-30 w-[min(92vw,520px)] bg-stone-950/88 text-stone-100 rounded-2xl border border-white/20 shadow-2xl p-4 space-y-2.5"
+          className={`fixed z-40 bg-stone-950/92 text-stone-100 rounded-2xl border border-white/20 shadow-2xl p-4 space-y-2.5 ${
+            cameraPreset === 'meeting'
+              ? 'bottom-40 right-4 sm:right-5 w-[min(92vw,420px)]'
+              : 'bottom-20 left-1/2 -translate-x-1/2 w-[min(92vw,520px)]'
+          }`}
         >
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -1316,6 +1418,7 @@ export default function App() {
             cancelDialogue();
             voiceEngine.playPhoneConnectClick(true);
             setActivePhoneTarget(null);
+            setSttFallbackTypingUnlocked(false);
             setActiveSpeaker(null);
           }}
           onUpdateNotes={(notes) => setMemory((prev) => ({ ...prev, notes }))}
@@ -1339,6 +1442,7 @@ export default function App() {
             cancelDialogue();
             voiceEngine.playPhoneConnectClick(true);
             setActivePhoneTarget(null);
+            setSttFallbackTypingUnlocked(false);
             setActiveSpeaker(null);
           }}
           onClose={() => {
@@ -1361,7 +1465,11 @@ export default function App() {
               className="mx-auto px-3.5 py-1 rounded-full bg-amber-500/95 text-stone-950 text-xs font-bold flex items-center gap-1.5 shadow-lg"
             >
               <Mic className="w-3.5 h-3.5" />
-              <span>Phone Call Active — Must use Voice Mode! Tap the mic button to speak (typing is disabled).</span>
+              <span>
+                {sttFallbackTypingUnlocked
+                  ? 'Phone Call Active — Voice Mode preferred (typing unlocked as fallback).'
+                  : 'Phone Call Active — Must use Voice Mode! Tap the mic button to speak (typing is disabled).'}
+              </span>
             </div>
           )}
 
@@ -1369,10 +1477,12 @@ export default function App() {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                if (isOnPhoneCall || !typedInput.trim()) return;
+                const typingLocked = isOnPhoneCall && !sttFallbackTypingUnlocked;
+                if (typingLocked || !typedInput.trim()) return;
                 const text = typedInput.trim();
                 voiceEngine.stopListening();
                 setIsListening(false);
+                setIsTranscribing(false);
                 setInterimSpeech('');
                 setTypedInput('');
                 handleStudentSpeech(text, false);
@@ -1386,9 +1496,9 @@ export default function App() {
               <input
                 type="text"
                 aria-label="Say or type something"
-                disabled={isOnPhoneCall}
+                disabled={isOnPhoneCall && !sttFallbackTypingUnlocked}
                 value={
-                  isOnPhoneCall
+                  isOnPhoneCall && !sttFallbackTypingUnlocked
                     ? isListening && interimSpeech
                       ? interimSpeech
                       : ''
@@ -1398,11 +1508,17 @@ export default function App() {
                 }
                 onChange={(e) => setTypedInput(e.target.value)}
                 placeholder={
-                  isOnPhoneCall
-                    ? 'Voice Mode Only on calls — tap mic to talk...'
-                    : isNpcThinking
-                      ? 'Listening...'
-                      : 'Say or type something...'
+                  isTranscribing
+                    ? 'Transcribing your voice...'
+                    : isListening
+                      ? 'Listening... speak now (tap mic to stop)'
+                      : isOnPhoneCall && !sttFallbackTypingUnlocked
+                        ? 'Voice Mode Only on calls — tap mic to talk...'
+                        : isOnPhoneCall
+                          ? 'Type phone reply (mic fallback)...'
+                          : isNpcThinking
+                            ? 'Thinking...'
+                            : 'Say or type something...'
                 }
                 className="flex-1 bg-transparent text-sm text-white placeholder:text-stone-300/75 focus:outline-none select-text disabled:cursor-not-allowed disabled:opacity-75"
               />
@@ -1410,6 +1526,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleToggleMic}
+                disabled={isTranscribing && !isListening}
                 aria-label={isListening ? 'Stop mic' : 'Use mic'}
                 title={isListening ? 'Stop mic' : 'Speak with mic'}
                 className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors shrink-0 cursor-pointer disabled:opacity-45 ${
@@ -1425,9 +1542,9 @@ export default function App() {
 
               <button
                 type="submit"
-                disabled={isOnPhoneCall || !typedInput.trim()}
+                disabled={(isOnPhoneCall && !sttFallbackTypingUnlocked) || !typedInput.trim()}
                 aria-label="Send message"
-                title={isOnPhoneCall ? 'Typing disabled on phone calls' : 'Send'}
+                title={isOnPhoneCall && !sttFallbackTypingUnlocked ? 'Typing disabled on phone calls' : 'Send'}
                 className="w-9 h-9 rounded-full bg-white/90 hover:bg-white text-stone-900 flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
               >
                 <Send className="w-4 h-4" />
@@ -1484,11 +1601,14 @@ export default function App() {
             submitMeetingPitch('');
           }}
           isListening={isListening}
+          isTranscribing={isTranscribing}
           onToggleMic={handleToggleMic}
           liveTranscriptPreview={interimSpeech}
           collectedWordsCount={collectedWordsCount}
           isProcessing={isNpcThinking}
           onSendTypedPitch={(text) => submitMeetingPitch(text)}
+          notesOpen={notesPanelOpen}
+          onToggleNotes={() => setNotesPanelOpen((v) => !v)}
           canGenerateResults={canGenerateResults}
           onGenerateResults={requestFinalizeScore}
           onReturnToDesk={() => {
@@ -1497,6 +1617,11 @@ export default function App() {
             patchDirective('manager', { location: 'standby' });
           }}
         />
+      )}
+
+      {/* Controls Manual Modal (?) */}
+      {phase === 'office' && manualOpen && (
+        <ControlsManualModal onClose={() => setManualOpen(false)} />
       )}
 
       {/* Clickable 3D Handwritten Handbook Modal */}

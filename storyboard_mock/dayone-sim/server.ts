@@ -498,11 +498,100 @@ const evaluationSchema = {
 async function startServer() {
   const app = express();
   const voices = await createCharacterVoices(env);
-  app.use(express.json({ limit: '2mb' }));
+  app.use(express.json({ limit: '8mb' }));
   app.use('/characters', express.static(fileURLToPath(new URL('../../ai/characters/glb', import.meta.url)), { maxAge: 0, index: false }));
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, provider: env.AI_PROVIDER, ollamaModel: env.OLLAMA_MODEL, elevenLabsConfigured: Boolean(env.ELEVENLABS_API_KEY) });
+  });
+
+  app.post('/api/stt', async (req, res) => {
+    try {
+      const { audioBase64, mimeType } = req.body as { audioBase64?: string; mimeType?: string };
+      if (!audioBase64 || typeof audioBase64 !== 'string') {
+        return res.status(400).json({ error: 'Missing recorded audio data.' });
+      }
+      const cleanBase64 = audioBase64.replace(/^data:[^;]+;base64,/, '').trim();
+      if (!cleanBase64) return res.json({ text: '' });
+
+      const cleanMime = (mimeType || 'audio/webm').split(';')[0].trim() || 'audio/webm';
+      const ext = cleanMime.includes('mp4') ? 'm4a' : cleanMime.includes('ogg') ? 'ogg' : cleanMime.includes('wav') ? 'wav' : 'webm';
+      const audioBytes = Buffer.from(cleanBase64, 'base64');
+
+      if (env.OPENAI_API_KEY) {
+        const form = new FormData();
+        form.append('file', new Blob([audioBytes], { type: cleanMime }), `speech.${ext}`);
+        form.append('model', 'whisper-1');
+        const sttRes = await fetch(`${env.OPENAI_BASE_URL}/audio/transcriptions`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${env.OPENAI_API_KEY}` },
+          body: form,
+          signal: AbortSignal.timeout(20_000),
+        });
+        if (sttRes.ok) {
+          const data = (await sttRes.json()) as { text?: string };
+          return res.json({ text: (data.text || '').trim() });
+        }
+      }
+
+      if (env.GEMINI_API_KEY) {
+        const model = env.GEMINI_MODEL || 'gemini-2.5-flash';
+        const sttRes = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': env.GEMINI_API_KEY,
+            },
+            body: JSON.stringify({
+              contents: [
+                {
+                  parts: [
+                    { inline_data: { mime_type: cleanMime, data: cleanBase64 } },
+                    {
+                      text: 'Transcribe the spoken words in this audio into plain text. Return ONLY the exact spoken words without quotes or commentary. If silent, return an empty string.',
+                    },
+                  ],
+                },
+              ],
+            }),
+            signal: AbortSignal.timeout(20_000),
+          }
+        );
+        if (sttRes.ok) {
+          const data = (await sttRes.json()) as {
+            candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+          };
+          const text = data.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join(' ').trim() || '';
+          return res.json({ text });
+        }
+      }
+
+      if (env.ELEVENLABS_API_KEY) {
+        const form = new FormData();
+        form.append('file', new Blob([audioBytes], { type: cleanMime }), `speech.${ext}`);
+        form.append('model_id', 'scribe_v1');
+        const sttRes = await fetch('https://api.elevenlabs.io/v1/speech-to-text', {
+          method: 'POST',
+          headers: { 'xi-api-key': env.ELEVENLABS_API_KEY },
+          body: form,
+          signal: AbortSignal.timeout(20_000),
+        });
+        if (sttRes.ok) {
+          const data = (await sttRes.json()) as { text?: string };
+          return res.json({ text: (data.text || '').trim() });
+        }
+      }
+
+      return res.status(502).json({
+        error: 'Voice transcription needs an OpenAI, Gemini, or ElevenLabs key in ai/.env. You can type below instead.',
+      });
+    } catch (err) {
+      const raw = err instanceof Error ? err.message : 'STT failed.';
+      console.error('[/api/stt]', raw);
+      return res.status(502).json({ error: 'Could not transcribe voice right now. You can type below instead.' });
+    }
   });
 
   app.get('/api/voice/:id', async (req, res) => {

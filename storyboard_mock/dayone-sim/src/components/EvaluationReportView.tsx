@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { ArrowRight, RotateCcw } from 'lucide-react';
 import type { EvaluationReport, RoleType } from '../types/simulation';
 
@@ -14,6 +15,10 @@ export function EvaluationReportView({
   onTryOtherRole,
   onReplay,
 }: EvaluationReportViewProps) {
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, []);
+
   const otherRole: RoleType = role === 'sales' ? 'analyst' : 'sales';
   const metrics = [
     { label: 'Communication', value: report.breakdown.communication },
@@ -23,7 +28,10 @@ export function EvaluationReportView({
   ];
 
   return (
-    <main className="min-h-screen w-full bg-stone-100 text-stone-900 overflow-y-auto px-6 py-10 md:px-12">
+    <main
+      data-testid="evaluation-report"
+      className="min-h-screen w-full bg-stone-100 text-stone-900 px-6 py-10 pb-16 md:px-12 select-text"
+    >
       <div className="max-w-3xl mx-auto space-y-8">
         <header className="flex items-center justify-between border-b border-stone-200 pb-4">
           <span className="text-base font-bold tracking-tight text-stone-900">CareerSim</span>

@@ -342,6 +342,7 @@ export function OfficeViewport({
 
     // Mouse look + keyboard WASD / Arrow walking
     let dragging = false;
+    let pointerStartedOnCanvas = false;
     let dragStartX = 0;
     let dragStartY = 0;
     let dragMoved = false;
@@ -363,8 +364,9 @@ export function OfficeViewport({
     };
 
     const onPointerDown = (e: PointerEvent) => {
-      if (controlsLockedRef.current) return;
+      if (controlsLockedRef.current || e.target !== renderer.domElement) return;
       dragging = true;
+      pointerStartedOnCanvas = true;
       dragMoved = false;
       dragStartX = e.clientX;
       dragStartY = e.clientY;
@@ -381,6 +383,18 @@ export function OfficeViewport({
         lookPitch = THREE.MathUtils.clamp(lookPitch - dy * 0.0022, -0.35, 0.35);
         dragStartX = e.clientX;
         dragStartY = e.clientY;
+        return;
+      }
+
+      if (e.target !== renderer.domElement) {
+        if (hoveredMesh) {
+          setHoverEmissive(hoveredMesh, false);
+          hoveredMesh = null;
+        }
+        if (lastHoverLabel) {
+          lastHoverLabel = '';
+          setHoverTip(null);
+        }
         return;
       }
 
@@ -429,9 +443,11 @@ export function OfficeViewport({
     };
 
     const onPointerUp = (e: PointerEvent) => {
+      const startedHere = pointerStartedOnCanvas;
       const wasDrag = dragMoved;
       dragging = false;
-      if (wasDrag || controlsLockedRef.current) return;
+      pointerStartedOnCanvas = false;
+      if (!startedHere || wasDrag || controlsLockedRef.current || e.target !== renderer.domElement) return;
 
       const rect = renderer.domElement.getBoundingClientRect();
       pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
