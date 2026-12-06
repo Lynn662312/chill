@@ -42,6 +42,8 @@ const DEG = Math.PI / 180;
  * @param {Record<string, Function>} [options.interactions]  { [interactionId]: callback }.
  * @param {Function} [options.onInteract]   Called for every interaction.
  * @param {boolean} [options.debug]         Draw collision boxes.
+ * @param {Record<string, Function>} [options.placeholderBuilders]  Extra procedural placeholder types for a module:
+ *                                          { [type]: (group, materials) => void }. Referenced by asset `placeholder`.
  */
 export function createOfficeEnvironment(container, options = {}) {
   const layout = options.layout ? { ...defaultLayout, ...options.layout } : defaultLayout;
@@ -132,7 +134,7 @@ export function createOfficeEnvironment(container, options = {}) {
   const collision = new CollisionWorld({ minX: layout.room.minX + 0.1, maxX: layout.room.maxX - 0.1, minZ: layout.room.minZ + 0.1, maxZ: layout.room.maxZ - 0.1 });
   const arch = buildArchitecture({ layout, materials, collision });
   scene.add(arch.group);
-  const placeholders = createPlaceholderFactory(materials, layout);
+  const placeholders = createPlaceholderFactory(materials, layout, options.placeholderBuilders);
   const manager = new THREE.LoadingManager();
   manager.onProgress = (url, loaded, total) => {
     const ratio = total ? loaded / total : 1;

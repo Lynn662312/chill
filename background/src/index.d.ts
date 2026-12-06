@@ -64,6 +64,8 @@ export interface OfficeOptions {
   interactions?: Record<string, (e: InteractEvent) => void>;
   onInteract?: (e: InteractEvent) => void;
   debug?: boolean;
+  /** Extra procedural placeholder types for a module, referenced by an asset entry's `placeholder`. */
+  placeholderBuilders?: Record<string, (group: THREE.Group, materials: Record<string, THREE.Material>) => void>;
   player?: { walkSpeed?: number; runMultiplier?: number; radius?: number; color?: string };
 }
 

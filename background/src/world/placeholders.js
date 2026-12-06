@@ -34,7 +34,11 @@ function screenPlane(parent, w, h, pos, texture, name = 'screen') {
   return m;
 }
 
-export function createPlaceholderFactory(M, layout) {
+/**
+ * @param extraBuilders  Optional { [type]: (group, materials) => void } supplied by a module
+ *                       (options.placeholderBuilders). They add new types or override built-in ones.
+ */
+export function createPlaceholderFactory(M, layout, extraBuilders = {}) {
   const desktopTex = textTexture([{ text: layout.company.name, font: '600 40px system-ui', color: '#e8f1f0' }, { text: 'Workspace', font: '400 26px system-ui', color: '#9fc0bb' }], { width: 256, height: 160, bg: '#23443f' });
   const slideTex = textTexture([
     { text: layout.company.name, font: '700 64px "Segoe UI", system-ui', color: '#ffffff' },
@@ -211,12 +215,13 @@ export function createPlaceholderFactory(M, layout) {
   };
 
   return {
-    types: Object.keys(builders),
+    types: [...new Set([...Object.keys(builders), ...Object.keys(extraBuilders)])],
     /** Build a placeholder group for `type`. Unknown types become a labelled crate. */
     create(type) {
       const g = new THREE.Group();
       g.name = 'placeholder:' + type;
-      (builders[type] || ((grp) => B(grp, M.grey, [0.6, 0.6, 0.6], [0, 0.3, 0])))(g);
+      const build = extraBuilders[type] ? (grp) => extraBuilders[type](grp, M) : builders[type];
+      (build || ((grp) => B(grp, M.grey, [0.6, 0.6, 0.6], [0, 0.3, 0])))(g);
       mergeStaticMeshes(g);
       g.userData.placeholder = type;
       return g;
