@@ -637,6 +637,7 @@ try {
       return !looseVisible;
     }, null, { timeout: 3000 });
     await assertNoTeleport(page, shift.role + ' walk to meeting');
+    await reviewShot(page, shift.role + '-hdmi-presentation');
 
     const openingQuestion = page.waitForResponse(r => r.url().endsWith('/api/meeting/question'));
     await page.getByRole('button', { name: 'Start pitch', exact: true }).click();
@@ -644,6 +645,7 @@ try {
     assert.ok(panelReply.spokenResponse);
     await page.getByTestId('live-caption-bar').getByText(panelReply.spokenResponse, {exact: true}).waitFor();
     await page.getByRole('button', { name: 'Next slide' }).click();
+    await reviewShot(page, shift.role + '-pitch');
     await page.getByRole('button', { name: 'End Day' }).click();
     const reportPromise = page.waitForResponse(response => response.url().endsWith('/api/evaluate'), { timeout: 120000 });
     await page.getByRole('button', { name: 'Finalize Score', exact: true }).click();

@@ -1,6 +1,8 @@
 // Real UI + real local API, using the existing WebGL recovery controls.
 // This checks state/accessibility, while background/tools/dayone-playthrough.mjs checks physical 3D navigation.
 import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+import path from 'node:path';
 import { launch, mockVoiceOutage } from '../../../background/tools/browser.mjs';
 import { verifyPauseLifecycle } from './pause-browser.mjs';
 import { createInitialLeads, createInitialMemory, computeActivityMetrics } from '../src/logic/simulationRules.ts';
@@ -8,6 +10,11 @@ import { createInitialLeads, createInitialMemory, computeActivityMetrics } from 
 const base = process.env.SHIFT_URL || 'http://127.0.0.1:3000';
 const browser = await launch();
 const page = await browser.newPage({ viewport: { width: 1366, height: 1000 } });
+async function reviewReport(role) {
+  if (!process.env.CAREERSIM_REVIEW_DIR) return;
+  await mkdir(process.env.CAREERSIM_REVIEW_DIR, { recursive: true });
+  await page.screenshot({ path: path.join(process.env.CAREERSIM_REVIEW_DIR, role + '-scored-report.png'), fullPage: true });
+}
 await mockVoiceOutage(page);
 page.setDefaultTimeout(30000);
 const errors = [];
@@ -116,7 +123,12 @@ try {
   await dial('555-0100', 'agency', true);
   assert.equal((await say('Could I have 25 more phone numbers please?', 'agency')).unlockDirectory, true);
   await tool('Desk phone').click();
-  if (await button('End call').count()) await button('End call').click();
+  const endCall = button('End call');
+  if (await endCall.count()) await endCall.click({ timeout: 3000 }).catch(async error => {
+    // The agency can finish speaking and hang up between locating and clicking the button.
+    if (await endCall.count()) throw error;
+  });
+  assert.equal(await endCall.count(), 0, 'the agency call has ended before opening the CRM');
   await button('Put down desk phone').click();
   await laptop();
   await button('CRM Tracker').dblclick();
@@ -128,6 +140,7 @@ try {
   await button('Close laptop').click();
   const sales = await finish();
   assert.ok(sales.report.overallScore > 0);
+  await reviewReport('sales');
   assert.equal(sales.memory.leads.find(l => l.id === rejector.id).status, 'rejected');
   assert.equal(sales.memory.agencyDirectoryUnlocked, true);
   assert.equal(sales.memory.crmEntries.length, 1);
@@ -159,6 +172,7 @@ try {
   await notes('Choose two jobs this month. Keep loyalty rewards outside the first release.');
   const analyst = await finish();
   assert.ok(analyst.report.overallScore > 0);
+  await reviewReport('analyst');
   assert.equal(analyst.memory.clientRequestsRead, true);
   assert.equal(analyst.memory.crmEntries.length, 0);
   assert.equal(analyst.memory.agencyDirectoryUnlocked, false);

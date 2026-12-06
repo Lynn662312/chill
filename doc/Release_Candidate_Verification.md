@@ -1,6 +1,6 @@
 ﻿# CareerSim final hackathon release verification
 
-6 December 2026, Malaysia time. Branch: `backup/deploy-rc`, based on `8515474`. This report is included in the release commit; `git log -1` identifies it. No merge, push or deployment was performed. Claude's demo-video work was excluded.
+6 December 2026, Malaysia time. Branch: `backup/deploy-rc`; work began at `8515474`. During verification, another process committed `ad929c0`, including the game changes, video work and two small UI edits. That history was preserved. This report is included in the final release commit; `git log -1` identifies it. This agent performed no merge, push or deployment and did not modify, stage or commit demo-video files.
 
 ## Movement and physical scene
 
@@ -40,17 +40,19 @@ Commands run from `storyboard_mock/dayone-sim`. Browser suites own isolated prod
 | `npm.cmd test` | PASS: 66/66, including paused deadlines, timer remainders, late aborted replies, reset isolation, clip selection, API/providers, scoring, routing, assets and audio fallback. |
 | `npm.cmd run lint` | PASS: TypeScript exited 0. |
 | `npm.cmd run build` | PASS: 52 binary models, six GLBs and six VRMs verified; 62 output files scanned for credential exposure. Keyboard packaged. |
-| `npm.cmd run test:browser-state` | Final rerun pending. Earlier run passed both role flows and pause cases. |
-| `npm.cmd run test:scene` | Final rerun pending. Earlier run passed 55 routes per office with zero sampled furniture intersections or player crowding. |
-| `npm.cmd run test:playthrough` | Final rerun pending after contact and turn-clearance adjustment. Previous run passed both shifts and Richard's visit/return/reminder. |
+| `npm.cmd run test:browser-state` | PASS: both role workflows, positive scored reports, replay/reset, and all pause lifecycle cases. Rerun after the concurrent UI edits; paused time advances by exactly zero, then resumed time by exactly one explicitly elapsed second. |
+| `npm.cmd run test:scene` | PASS: 55 routes per office; 240 Sales and 180 Analyst frames, zero navigation-volume furniture intersections or player crowding. Keyboard/desk/table resting offsets all 1 mm. |
+| `npm.cmd run test:playthrough` | PASS: both 3D shifts, both camera views, measured wrist/laptop contact, pause mid-stride with no resume jump, HDMI, report/role switch, spatial speech and Richard's visit/return/reminder. |
 
-Pause regressions exercise a 21-minute paused interval in both roles, active call/microphone, focus trapping, Esc priority, confirmation/cancellation, restart, role selection and late replies. Unit tests pause immediately before a deadline and verify no paused time is charged. The 3D playthrough freezes the head matrix and player position mid-stride, then checks no resume jump or retained key. No collisions or assertions were disabled. The Sales path uses the wider aisle required by full laptop clearance.
+Pause regressions exercise a 21-minute paused interval in both roles, active call/microphone, focus trapping, Esc priority, confirmation/cancellation, restart, role selection and late replies. Unit tests pause immediately before a deadline and verify no paused time is charged. The 3D playthrough freezes the head matrix and player position mid-stride, then checks no resume jump or retained key. No collisions or assertions were disabled. The Sales path uses the wider aisle required by full laptop clearance. The scene audit's route/footprint assertions do not establish clearance of every animated vertex; seating, arms and hand contact were also visually reviewed.
 
 ## Visual review
 
-Rendered Sales and Analyst first- and third-person views were inspected separately from automated assertions: workstation keyboard, seated boss/cushion alignment, carrying, first-person forearms and pause while moving. Side views exposed a wrist/laptop gap, corrected before the final run. Optional captures in `CAREERSIM_REVIEW_DIR` are local review artifacts, not demo-video inputs.
+Rendered Sales and Analyst first- and third-person views were inspected separately from automated assertions: ordinary walking/turning/stopping, workstation keyboard, seated boss/cushion alignment, carrying, first-person forearms and pause while moving. Side views exposed a wrist/laptop gap, corrected before the final run. An interactive local review also paused a live call and a held AI request, resumed without applying the stale reply, confirmed restart cleared the call, and returned to the existing role chooser. Optional captures in `CAREERSIM_REVIEW_DIR` are local review artifacts, not demo-video inputs.
 
-Walking is evaluated from sampled rendered motion and pose changes, not inferred from route success. These checks support the improvements but do not establish visual perfection. Final motion, presentation and report samples are being reviewed with the final playthrough.
+Walking was evaluated from sampled rendered motion and pose changes, not inferred from route success. Final carrying views, HDMI/presentation controls and positive scored reports for both roles were reviewed; the Analyst view also showed the connected presentation on the room display. Replay and role switching returned clean state. These checks support the improvements but do not establish visual perfection.
+
+The final production bundle is `index-BaDu2fIK.js` with `index-cK2BXI7Q.css`. It includes the concurrent role-selection copy removal and report scrolling correction. Unit, TypeScript and browser-state checks were repeated for that tree. The scene audit covers the unchanged final scene code. The local review server on port 3107 was stopped after inspection.
 
 ## Existing Render settings
 

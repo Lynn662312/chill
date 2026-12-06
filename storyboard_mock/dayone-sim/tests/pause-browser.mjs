@@ -51,9 +51,14 @@ export async function verifyPauseLifecycle(browser, base) {
       return body.memory;
     };
     try {
+      // Install before the app creates timers; mixing native timers with a later fake clock
+      // would leave their start times in different performance.now() domains.
+      await page.clock.install({ time: new Date('2026-12-06T01:00:00Z') });
       await page.goto(`${base}/?autostart=1&role=${role}`);
       await tool('Handbook').waitFor();
-      await page.clock.install();
+      // Freeze virtual time between actions so a busy host cannot charge unpaused test clicks
+      // to the interval under test. Only explicit clock advancement may move this shift.
+      await page.clock.pauseAt(new Date('2026-12-06T01:05:00Z'));
       await button('Toggle notes').click();
       await page.getByLabel('Your notes').fill(`Private ${role} notes`);
       await page.getByRole('checkbox', { name: 'Allow typing during phone calls' }).check();
@@ -77,15 +82,19 @@ export async function verifyPauseLifecycle(browser, base) {
       assert.equal(await page.evaluate(() => spokenLines.length), frozenAudio, 'no stale audio while paused');
       await page.keyboard.press('Escape');
       const resumed = await send('resumed');
-      assert.ok(resumed.elapsedSeconds - before.elapsedSeconds <= 1, 'paused wall time never advances the shift');
+      assert.equal(resumed.elapsedSeconds, before.elapsedSeconds, 'paused wall time never advances the shift');
       assert.equal(resumed.dialogueLog.some(line => line.text.includes('held-paused')), false);
       assert.equal(resumed.notes, `Private ${role} notes`);
       assert.equal(resumed.eventLog.length, before.eventLog.length, 'no deadline catch-up');
+      await page.clock.runFor(1000);
+      const oneSecond = await send('one-second-after-resume');
+      assert.equal(oneSecond.elapsedSeconds, resumed.elapsedSeconds + 1, 'resume advances only explicitly elapsed time');
 
       // A live call remains connected, but microphone and playback stop at pause.
       await tool('Desk phone').click();
       await page.getByLabel('Enter phone number to dial').fill('555-0100');
       await button('Call').click();
+      await page.clock.runFor(800);
       await button('Put down desk phone').click();
       await button('Use mic').click();
       await button('Pause and settings').click();
