@@ -4,13 +4,16 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import type { RoleType, SceneCharacterId } from '../types/simulation';
 
-// Approved character GLB/VRM files. They live in public/models/characters/ and are optional:
-// a file that is missing or fails any check below leaves the procedural character in place.
-export type CharacterModelId = 'sales' | 'product_analyst';
-export const CHARACTER_MODEL_FILES: Record<CharacterModelId, string> = {
-  sales: 'models/characters/sales.glb',
-  product_analyst: 'models/characters/product_analyst.glb',
-};
+// Both the developer server and the production build serve these authored assets from public/.
+export const CHARACTER_MODEL_FILES = {
+  sales: 'characters/sales.glb',
+  product_analyst: 'characters/product-analyst.glb',
+  boss: 'characters/boss.glb',
+  manager: 'characters/manager.glb',
+  customer_bakery: 'characters/customer-bakery.glb',
+  customer_cafe: 'characters/customer-cafe.glb',
+} as const;
+export type CharacterModelId = keyof typeof CHARACTER_MODEL_FILES;
 
 export type ModelUsage = 'player' | 'npc';
 
@@ -18,8 +21,9 @@ export type ModelUsage = 'player' | 'npc';
 // Sales mode has no Sales Alex NPC, so sales.glb never appears twice.
 export function characterModelFor(role: RoleType, who: 'player' | SceneCharacterId): CharacterModelId | null {
   if (who === 'player') return role === 'sales' ? 'sales' : 'product_analyst';
-  if (who === 'mock_sales' && role === 'analyst') return 'sales';
-  return null;
+  if (who === 'mock_sales') return role === 'analyst' ? 'sales' : null;
+  if (who === 'customer_handicraft') return 'customer_bakery';
+  return who;
 }
 
 // Humanoid bones, matched by normalised name across Mixamo, VRM (J_Bip_*), Unity humanoid and Rigify.
@@ -40,11 +44,15 @@ const BONE_NAMES: Record<string, string[]> = {
 };
 export const REQUIRED_BONES = Object.keys(BONE_NAMES);
 
-export type ClipName = 'idle' | 'walk' | 'carry' | 'sit' | 'talk';
+export type ClipName = 'idle' | 'walk' | 'carry' | 'walkCarry' | 'sit' | 'talk';
+const AUTHORED_CLIPS: Record<ClipName, string> = {
+  idle: 'Idle_Stand', walk: 'Walk', carry: 'Carry_Laptop', walkCarry: 'Walk_Carry_Laptop', sit: 'Idle_Sit', talk: 'Talk_Gesture',
+};
 const CLIP_PATTERNS: Record<ClipName, RegExp> = {
   idle: /idle|stand/i,
   walk: /walk/i,
   carry: /carry|hold/i,
+  walkCarry: /walk.*carry|carry.*walk/i,
   sit: /sit/i,
   talk: /talk|speak/i,
 };
@@ -79,9 +87,20 @@ export function checkCharacterModel(scene: THREE.Object3D, animations: THREE.Ani
   scene.traverse(object => {
     const mesh = object as THREE.Mesh;
     if (!mesh.isMesh) return;
-    if ((object as THREE.SkinnedMesh).isSkinnedMesh) skinned++;
-    mesh.geometry.computeBoundingBox();
-    box.union(mesh.geometry.boundingBox!.clone().applyMatrix4(mesh.matrixWorld));
+    const skin = object as THREE.SkinnedMesh;
+    if (skin.isSkinnedMesh) {
+      if (!mesh.geometry.hasAttribute('skinIndex') || !mesh.geometry.hasAttribute('skinWeight')) {
+        problems.push('skinned mesh has no joint indices or weights');
+        return;
+      }
+      skinned++;
+      // Exporters may store vertices relative to the armature. Measure the body after skinning.
+      skin.computeBoundingBox();
+      box.union(skin.boundingBox!.clone().applyMatrix4(skin.matrixWorld));
+    } else {
+      mesh.geometry.computeBoundingBox();
+      box.union(mesh.geometry.boundingBox!.clone().applyMatrix4(mesh.matrixWorld));
+    }
   });
   const height = box.isEmpty() ? 0 : box.max.y - box.min.y;
   const [minH, maxH] = MODEL_HEIGHT_RANGE_M;
@@ -109,7 +128,8 @@ export function checkCharacterModel(scene: THREE.Object3D, animations: THREE.Ani
 
   const clips: ModelCheck['clips'] = {};
   for (const [name, pattern] of Object.entries(CLIP_PATTERNS) as [ClipName, RegExp][]) {
-    const clip = animations.find(candidate => pattern.test(candidate.name) && candidate.duration > 0);
+    const clip = animations.find(candidate => candidate.name === AUTHORED_CLIPS[name] && candidate.duration > 0)
+      ?? animations.find(candidate => pattern.test(candidate.name) && candidate.duration > 0);
     if (clip) clips[name] = clip;
   }
   const missingClips = REQUIRED_CLIPS[usage].filter(name => !clips[name]);

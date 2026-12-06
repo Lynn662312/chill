@@ -1,20 +1,22 @@
-// Explicit opt-in. Only synthetic shift data is sent to the configured Gemini project.
+// Explicit opt-in. Only synthetic shift data is sent to the selected text provider.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createSimulationApp } from '../server.ts';
 import { createInitialMemory } from '../src/logic/simulationRules.ts';
 import { deterministicEvaluation } from '../src/logic/fallbacks.ts';
 
-// A provider-specific smoke must still exercise Gemini when the shared game selects OpenAI.
-const app = await createSimulationApp({ serveFrontend: false, env: { ...process.env, AI_PROVIDER: 'gemini', ELEVENLABS_API_KEY: '' } });
+const provider = process.argv[2];
+assert.ok(['openai', 'gemini'].includes(provider), 'Specify openai or gemini.');
+const app = await createSimulationApp({ serveFrontend: false, env: { ...process.env, AI_PROVIDER: provider, ELEVENLABS_API_KEY: '' },
+  speechFetch: () => { throw new Error('Text provider smoke must never request audio.'); } });
 const server = app.listen(0, '127.0.0.1');
 try {
   await once(server, 'listening');
   const base = 'http://127.0.0.1:' + server.address().port;
   const health = await (await fetch(base + '/api/health')).json();
-  assert.equal(health.provider, 'gemini', 'Select Gemini in the server project configuration.');
-  assert.ok(health.hasApiKey && health.hasModel, 'Set GEMINI_API_KEY and GEMINI_MODEL in the server project.');
-  console.log('PASS /api/health selected Gemini with a configured key and model.');
+  assert.equal(health.provider, provider);
+  assert.ok(health.hasApiKey && health.hasModel, 'Configure the selected provider in the server project.');
+  console.log('PASS /api/health selected ' + provider + ' with a configured key and model.');
   async function live(route, input) {
     const start = performance.now();
     const response = await fetch(base + route, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) });

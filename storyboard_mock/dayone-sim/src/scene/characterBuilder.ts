@@ -909,7 +909,8 @@ export function updatePlayerAvatarRig(
   rig.torso.position.y = 0.94 + Math.sin(elapsed * 2.2) * 0.01;
 
   if (rig.model) {
-    playClip(rig.model, pose.carryingLaptop ? 'carry' : isMoving ? 'walk' : 'idle');
+    const carryClip = isMoving && rig.model.actions.walkCarry ? 'walkCarry' : 'carry';
+    playClip(rig.model, pose.carryingLaptop ? carryClip : isMoving ? 'walk' : 'idle');
     rig.model.mixer.update(dt);
     // Laptop rests between both hands of the carry clip.
     rig.root.updateMatrixWorld(true);

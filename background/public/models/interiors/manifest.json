@@ -233,6 +233,26 @@
     "textures": [],
     "movingParts": []
   },
+  "keyboard.glb": {
+    "source": "3d_assets/keyboard.glb (tools/prepare-keyboard.mjs)",
+    "bytes": 164100,
+    "triangles": 11999,
+    "dimensionsMeters": [
+      0.44,
+      0.054,
+      0.167
+    ],
+    "surfaces": [
+      "keyboard"
+    ],
+    "textures": [
+      [
+        1024,
+        1024
+      ]
+    ],
+    "movingParts": []
+  },
   "laptop.glb": {
     "source": "background/tools/blender/office_props.py",
     "bytes": 104484,
@@ -375,8 +395,8 @@
   },
   "player-workstation.glb": {
     "source": "3d_assets/Hi3D_Untitled_allparts_20261205_191207.glb",
-    "bytes": 306780,
-    "triangles": 34040,
+    "bytes": 279344,
+    "triangles": 28359,
     "dimensionsMeters": [
       0.934,
       0.565,

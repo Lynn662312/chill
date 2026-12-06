@@ -4,6 +4,14 @@ import { once } from 'node:events';
 import { createSimulationApp } from '../server.ts';
 import { createInitialMemory } from '../src/logic/simulationRules.ts';
 import { voiceEngine } from '../src/audio/voiceEngine.ts';
+import { localSpeechConfig } from '../config.ts';
+
+test('live speech requires rotation confirmed in the same local file as the credential', () => {
+  assert.equal(localSpeechConfig({}).ELEVENLABS_API_KEY, undefined);
+  assert.equal(localSpeechConfig({ ELEVENLABS_API_KEY: 'retired-test-value' }).ELEVENLABS_API_KEY, undefined);
+  assert.equal(localSpeechConfig({ ELEVENLABS_KEY_ROTATED: 'true' }).ELEVENLABS_API_KEY, undefined);
+  assert.equal(localSpeechConfig({ ELEVENLABS_KEY_ROTATED: 'true', ELEVENLABS_API_KEY: 'rotated-test-value' }).ELEVENLABS_API_KEY, 'rotated-test-value');
+});
 
 // No request in this suite uses project credentials or a live voice service.
 async function speechServer(t, configured = true) {

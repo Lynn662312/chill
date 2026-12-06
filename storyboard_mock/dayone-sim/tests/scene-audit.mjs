@@ -1,7 +1,7 @@
 // Clearance audit of the live 3D office (run against the dev or production server).
 // Checks the loaded scene, not the authored numbers: measured seats, collision-safe routes between
 // every place a person can stand or sit, props resting on the real desk and table tops, the cast,
-// the character-model fallback, and NPCs never inside furniture or the player while they walk.
+// the skinned cast on each rig, and NPCs never inside furniture or the player while they walk.
 import assert from 'node:assert/strict';
 import { launch } from '../../../background/tools/browser.mjs';
 
@@ -49,6 +49,11 @@ function observeScene() {
 const browser = await launch();
 try {
   for (const role of ['sales', 'analyst']) {
+    const expectedFiles = {
+      player: role === 'sales' ? 'sales' : 'product-analyst',
+      boss: 'boss', manager: 'manager', customer_handicraft: 'customer-bakery', customer_cafe: 'customer-cafe',
+      ...(role === 'analyst' ? { mock_sales: 'sales' } : {}),
+    };
     const page = await browser.newPage({ viewport: { width: 900, height: 600 } });
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
@@ -56,9 +61,10 @@ try {
     await page.goto(`${base}/?autostart=1&role=${role}`);
     await page.waitForFunction(() => document.querySelector('[data-testid="office-canvas-mount"]')?.getAttribute('aria-busy') === 'false'
       && window.shiftFrame?.scene.userData.officeNav, null, { timeout: 180000 });
-    await page.waitForTimeout(1500);
+    await page.waitForFunction(ids => ids.every(id => window.shiftFrame.scene.userData.characterModels[id]),
+      Object.keys(expectedFiles), { timeout: 120000 });
 
-    const report = await page.evaluate(role => {
+    const report = await page.evaluate(expectedFiles => {
       const { scene } = window.shiftFrame;
       const nav = scene.userData.officeNav;
       const { collision, layout, seats, personRadius: r, surfaceAt } = nav;
@@ -133,9 +139,18 @@ try {
 
       const cast = [];
       scene.traverseVisible(o => { if (o.userData.interactType === 'character') cast.push(o.userData.characterId); });
+      for (const [who, file] of Object.entries(expectedFiles)) {
+        const rig = scene.getObjectByName(who === 'player' ? 'player_avatar' : 'character_' + who);
+        const model = rig?.children.find(child => child.userData.assetSource === 'character-glb');
+        let skinned = false;
+        model?.traverseVisible(child => { if (child.isSkinnedMesh && child.skeleton.bones.length) skinned = true; });
+        if (!skinned || scene.userData.characterModels[who] !== 'characters/' + file + '.glb') {
+          problems.push(who + ' missing its visible skinned model ' + file);
+        }
+      }
       return { problems, seatReport, routes, props, settled: nav.settled, cast: cast.sort(),
         models: scene.userData.characterModels };
-    }, role);
+    }, expectedFiles);
 
     console.log(`${role}: seats ${JSON.stringify(report.seatReport)}`);
     console.log(`${role}: props off surface ${JSON.stringify(report.props)}; settled by ${JSON.stringify(report.settled)}`);
@@ -144,9 +159,7 @@ try {
     assert.deepEqual(report.problems, []);
     if (role === 'sales') assert.ok(!report.cast.includes('mock_sales'), 'no Sales Alex NPC while you are the Sales intern');
     else assert.ok(report.cast.includes('mock_sales'), 'Sales Alex is in the Product Analyst office');
-    // Whatever the model files say, the player is always a visible body (verified model or the fallback rig).
-    const status = report.models.player ?? '';
-    assert.ok(/^procedural \(|\.glb$/.test(status), 'player model status ' + status);
+    assert.deepEqual(Object.keys(report.models).sort(), Object.keys(expectedFiles).sort());
 
     // Watch the shift's scheduled walks: nobody passes through furniture or the player.
     await page.waitForTimeout(watchSeconds[role] * 1000);

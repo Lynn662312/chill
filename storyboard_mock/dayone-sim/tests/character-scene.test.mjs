@@ -19,6 +19,11 @@ function humanoid({ height = 1.75, feetY = 0, clips = ['Idle', 'Walk', 'Carry'],
   for (const bone of skeletonBones.slice(1)) skeletonBones[0].add(bone);
   const geometry = new THREE.BoxGeometry(0.5, height, 0.3);
   geometry.translate(0, feetY + height / 2, 0);
+  const slots = geometry.getAttribute('position').count * 4;
+  const weights = new Float32Array(slots);
+  for (let i = 0; i < slots; i += 4) weights[i] = 1;
+  geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Uint16Array(slots), 4));
+  geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(weights, 4));
   const mesh = new THREE.SkinnedMesh(geometry, new THREE.MeshStandardMaterial());
   mesh.add(skeletonBones[0]);
   mesh.bind(new THREE.Skeleton(skeletonBones));
@@ -31,8 +36,11 @@ test('approved models are assigned per role without a second Sales Alex', () => 
   assert.equal(characterModelFor('sales', 'player'), 'sales');
   assert.equal(characterModelFor('analyst', 'player'), 'product_analyst');
   assert.equal(characterModelFor('analyst', 'mock_sales'), 'sales');
-  for (const id of ['boss', 'manager', 'customer_handicraft', 'customer_cafe', 'mock_sales']) {
-    assert.equal(characterModelFor('sales', id), null, id);
+  assert.equal(characterModelFor('sales', 'mock_sales'), null);
+  for (const role of ['sales', 'analyst']) {
+    for (const [npc, model] of Object.entries({
+      boss: 'boss', manager: 'manager', customer_handicraft: 'customer_bakery', customer_cafe: 'customer_cafe',
+    })) assert.equal(characterModelFor(role, npc), model);
   }
   assert.deepEqual(getActiveCharacterList('sales').sort(), ['boss', 'customer_cafe', 'customer_handicraft', 'manager']);
   assert.ok(getActiveCharacterList('analyst').includes('mock_sales'));

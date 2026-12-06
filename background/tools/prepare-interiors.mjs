@@ -25,14 +25,23 @@ const origin = min.map((v,i) => i === 1 ? v : (v + max[i]) / 2);
 const onLaptop = Array.from({length:positions.getCount()}, (_,i) => {
   const [x,y,z] = positions.getElement(i,[]).map((n,axis) => (n-origin[axis])*scale);
   // The small angled laptop occupies the west corner of this exact scan.
-  return x < -.59 && y > .615 && z < .29 && (x < -.74 || y < 1.06);
+  const laptop = x < -.59 && y > .615 && z < .29 && (x < -.74 || y < 1.06);
+  // The lumpy scanned keyboard in front of the monitors (keyboard.glb replaces it), the dark cable
+  // strip behind it (stopping short of the scanned mouse) and a stray sliver below the left monitor.
+  // The desk inlay (top at 0.664 m) hides everything under it, so scan surface from 0.655 m up goes
+  // too: left in place it z-fights with the inlay as dark crumbs.
+  const keyboard = x > -.47 && x < .30 && z > .07 && z < .44 && y > .655 && y < .8;
+  const cableStrip = x > -.5 && x < .75 && z > -.1 && z < .085 && y > .655 && y < .675;
+  const sliver = x > -.6 && x < -.56 && z > -.06 && z < .02 && y > .664 && y < 1.2;
+  return laptop || keyboard || cableStrip || sliver;
 });
 const input = primitive.getIndices().getArray();
 const kept = [];
 for (let i=0; i<input.length; i+=3) {
   if (![input[i],input[i+1],input[i+2]].some(index => onLaptop[index])) kept.push(input[i],input[i+1],input[i+2]);
 }
-if (kept.length === input.length || kept.length < input.length*.65) throw new Error('Unexpected workstation crop');
+// The laptop crop removes ~32% of the scan's triangles and the keyboard crop ~10%.
+if (kept.length === input.length || kept.length < input.length*.55) throw new Error('Unexpected workstation crop');
 primitive.getIndices().setArray(Uint32Array.from(kept));
 compactPrimitive(primitive);
 await desk.transform(prune(),meshopt({encoder:MeshoptEncoder,level:'medium'}));
@@ -62,6 +71,7 @@ for (const file of (await fs.readdir(dest)).filter(n => n.endsWith('.glb')).sort
     sum + (p.getIndices()?.getCount() ?? p.getAttribute('POSITION').getCount())/3,0);
   manifest[file] = {
     source: file === 'player-workstation.glb' ? '3d_assets/Hi3D_Untitled_allparts_20261205_191207.glb'
+      : file === 'keyboard.glb' ? '3d_assets/keyboard.glb (tools/prepare-keyboard.mjs)'
       : file.endsWith('-shell.glb') ? 'background/tools/blender/office_shells.py' : 'background/tools/blender/office_props.py',
     bytes:(await fs.stat(path.join(dest,file))).size, triangles,
     dimensionsMeters:max.map((v,i)=>Number((v-min[i]).toFixed(3))),

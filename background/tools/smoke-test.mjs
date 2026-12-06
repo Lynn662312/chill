@@ -5,8 +5,7 @@
 // cycling, reset, input lock and runtime hotspots. Exits non-zero on failure.
 import { launch } from './browser.mjs';
 
-const arg = Object.fromEntries(process.argv.slice(2).map(a => a.replace(/^--/, '').split('=')));
-const URL = arg.url || 'http://127.0.0.1:5180/?quality=low';
+const URL = process.argv.find(arg => arg.startsWith('--url='))?.slice(6) || 'http://127.0.0.1:5180/?quality=low';
 const browser = await launch();
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
 const errors = [];

@@ -1,5 +1,5 @@
 import { Router, type Response } from 'express';
-import { providerHealth } from './config.ts';
+import { localSpeechConfig, providerHealth } from './config.ts';
 import { createAIProvider, providerFailureReason, type AIProvider, type StructuredRequest } from './providers.ts';
 import { buildNpcSystemInstruction, buildMeetingInterrogationInstruction, npcResponseSchema } from './prompts.ts';
 import { feedbackOptions, feedbackSchema, gradingContext, gradingHistory } from './grading.ts';
@@ -14,7 +14,10 @@ export interface ApiOptions { env?: NodeJS.ProcessEnv; provider?: AIProvider; sp
 export function simulationApi(options: ApiOptions = {}) {
   const router = Router();
   const env = options.env ?? process.env;
-  const audio = new DialogueAudio(env, options.speechFetch ?? globalThis.fetch);
+  const speech = options.speechFetch
+    ? { ELEVENLABS_API_KEY: options.env?.ELEVENLABS_API_KEY }
+    : localSpeechConfig();
+  const audio = new DialogueAudio(speech, options.speechFetch ?? globalThis.fetch);
   async function generate(res: Response, request: StructuredRequest) {
     const delivery = new AbortController();
     const disconnected = () => delivery.abort();
@@ -36,7 +39,7 @@ export function simulationApi(options: ApiOptions = {}) {
       res.off('close', disconnected);
     }
   }
-  router.get('/health', (_req, res) => res.json(providerHealth(env)));
+  router.get('/health', (_req, res) => res.json(providerHealth(env, speech)));
   router.get('/speech/:audioId', (req, res) => audio.play(req, res));
 
   router.post('/npc/respond', async (req, res) => {

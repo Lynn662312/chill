@@ -5,16 +5,19 @@
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
-    "start": "node server.ts",
+    "start": "node server.ts --production",
     "build": "vite build",
+    "postbuild": "node scripts/verify-build.mjs",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "test": "node --import tsx --test src/logic/*.test.ts tests/*.test.mjs",
-    "test:playthrough": "node ../../background/tools/dayone-playthrough.mjs",
-    "test:browser-state": "node --import tsx tests/browser-playthrough.mjs",
-    "test:scene": "node tests/scene-audit.mjs",
-    "test:gemini-live": "node --import tsx tests/gemini-live.mjs"
+    "test:playthrough": "node --import tsx tests/run-browser-suite.mjs playthrough",
+    "test:browser-state": "node --import tsx tests/run-browser-suite.mjs state",
+    "test:scene": "node --import tsx tests/run-browser-suite.mjs scene",
+    "test:gemini-live": "node --import tsx tests/provider-live.mjs gemini",
+    "test:openai-live": "node --import tsx tests/provider-live.mjs openai",
+    "test:tts-live": "node --import tsx tests/speech-live.mjs"
   },
   "dependencies": {
     "@google/genai": "^3.7.0",

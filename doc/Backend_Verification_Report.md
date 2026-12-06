@@ -1,5 +1,7 @@
 # CareerSim backend and simulation verification
 
+This report records earlier verification. The release candidate subsequently passed live checks with both text providers and activated the six authored models after correcting the skinned geometry measurement. The latest results and remaining live speech check are in the [release candidate report](Release_Candidate_Verification.md).
+
 Verified on 6 December 2026. The existing frontend and procedural human characters were retained. Concurrent frontend work was preserved and coordinated in [Backend_Integration_Handoff.md](Backend_Integration_Handoff.md).
 
 ## Provider, grading and speech integration

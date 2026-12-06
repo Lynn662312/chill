@@ -37,7 +37,7 @@ import {
   updatePlayerAvatarRig,
   type CharacterRig,
 } from './characterBuilder';
-import { CharacterModels, characterModelFor } from './characterModels';
+import { CHARACTER_MODEL_FILES, CharacterModels, characterModelFor } from './characterModels';
 import { buildMissionProps } from './officeBuilder';
 import { PERSON_RADIUS_M, buildWorkplace, type ChairSeat } from './workplace';
 import { disposeObjectResources } from '../../../../background/src/world/dispose.js';
@@ -455,12 +455,12 @@ export function OfficeViewport({
       return characterModels.load(id, who === 'player' ? 'player' : 'npc').then(result => {
         if (disposed) return;
         if (!result.ok) {
-          modelStatus[who] = `procedural (${result.id}.glb: ${result.problems.join('; ')})`;
+          modelStatus[who] = `procedural (${CHARACTER_MODEL_FILES[id]}: ${result.problems.join('; ')})`;
           return;
         }
         if (who === 'player') attachPlayerModel(playerRig, result.instance);
         else attachCharacterModel(rigs.get(who)!, result.instance);
-        modelStatus[who] = result.instance.id + '.glb';
+        modelStatus[who] = CHARACTER_MODEL_FILES[id];
       });
     };
     void Promise.all((['player', ...activeIds] as const).map(wear)).then(() => {

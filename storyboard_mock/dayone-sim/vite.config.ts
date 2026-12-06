@@ -18,6 +18,8 @@ const sharedPublic = path.join(background, 'public');
 // Include every authored interactive prop and both baked floor plans.
 const interiors = JSON.parse(fs.readFileSync(path.join(sharedPublic, 'models/interiors/manifest.json'), 'utf8'));
 for (const file of Object.keys(interiors)) runtimeModels.add('models/interiors/' + file);
+const keyboard = 'models/interiors/keyboard.glb';
+if (fs.existsSync(path.join(sharedPublic, keyboard))) runtimeModels.add(keyboard);
 
 export default defineConfig(() => {
   return {

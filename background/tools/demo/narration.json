@@ -1,0 +1,19 @@
+[
+  { "id": "intro", "step": "CareerSim", "text": "This is CareerSim, by team Chill Chill. Many Malaysian students choose a course without ever seeing the daily work behind a career. CareerSim lets them live one simulated first day on the job, in a 3D office, before they decide." },
+  { "id": "select", "step": "1 · Choose a role", "text": "Learners pick a role. We built two: Sales Executive and Product Analyst. Let's start as a Sales Executive at BeliFlow, a fictional Malaysian company." },
+  { "id": "arrive", "step": "2 · First morning", "text": "You arrive at your desk on day one. The objective card at the top left guides you one step at a time, like a real onboarding checklist. First, read the handbook." },
+  { "id": "handbook", "step": "2 · First morning", "text": "The handbook explains the job, today's targets, and the passwords you will need. Everything here is a real object. You walk up to it and click it." },
+  { "id": "notes", "step": "2 · First morning", "text": "Notes keep track of what customers tell you. You can talk to every character with your microphone, or switch on typing, which is what we use in this recording." },
+  { "id": "cold", "step": "3 · Cold calling", "text": "Now the real work: cold calling. The call list has fifty numbers. Most never pick up, and many reject you, just like real sales. Each caller is an AI character, but the simulation engine decides who answers and who buys." },
+  { "id": "agency", "step": "3 · Cold calling", "text": "The first batch is a dead end. A good salesperson asks for help, so we call the agency and request more numbers. That unlocks the second batch." },
+  { "id": "buyer", "step": "4 · Talking to a customer", "text": "In batch two, Auntie Mei Lin from Sweet Crumb Bakery picks up. She reacts to what you actually say, so asking about her needs and budget really matters." },
+  { "id": "crm", "step": "5 · Work laptop & CRM", "text": "Next, sign in to the work laptop with the password from the handbook, and log the lead in the CRM tracker: the client, their budget, and what they need." },
+  { "id": "walk", "step": "6 · Walk to the meeting", "text": "The day ends with a presentation to the boss. You physically carry your laptop to the glass meeting room. In third person you can watch your character walk through the office, and walls and furniture block your path." },
+  { "id": "hdmi", "step": "6 · Set up the screen", "text": "In the meeting room, pick up the HDMI cable, set the laptop on the table, and plug it in. The screen only switches over once the cable is connected." },
+  { "id": "pitch", "step": "7 · Pitch to the boss", "text": "Start the pitch. Richard, the boss, asks questions based on what you did today, and you answer by voice or by typing." },
+  { "id": "report", "step": "8 · Debrief", "text": "Press End Day to finish. The score comes from deterministic rules, capped by the work you actually completed. With no activity the score is zero, so the AI can never inflate a result." },
+  { "id": "report2", "step": "8 · Debrief", "text": "The debrief shows what went well, what to improve, your career fit, and the university subjects you used today, with learn cards and a reflection journal you can download." },
+  { "id": "analyst", "step": "9 · Product Analyst", "text": "From here you can replay, or try the other role. As a Product Analyst you work in the product studio: read messy client requests, decide what to build first, and pitch a plan." },
+  { "id": "analyst2", "step": "9 · Product Analyst", "text": "The client files are deliberately messy, like real work. You pick the problems worth solving, and justify your priorities in the slides." },
+  { "id": "outro", "step": "CareerSim", "text": "CareerSim. Experience the role before choosing the career. Built with React, Three.js and Hi3D assets, with AI characters running on top of a deterministic simulation engine. Thank you." }
+]

@@ -6,9 +6,8 @@
 import fs from 'node:fs';
 import { launch } from './browser.mjs';
 
-const arg = Object.fromEntries(process.argv.slice(2).map(a => a.replace(/^--/, '').split('=')));
-const URL = arg.url || 'http://127.0.0.1:5180/sales.html?fresh&quality=low';
-const SHOTS = 'shots' in arg;
+const URL = process.argv.find(arg => arg.startsWith('--url='))?.slice(6) || 'http://127.0.0.1:5180/sales.html?fresh&quality=low';
+const SHOTS = process.argv.includes('--shots');
 fs.mkdirSync('screenshots', { recursive: true });
 
 const browser = await launch();

@@ -4,7 +4,7 @@ Use Node.js 24, Git and Git LFS. From the repository root, download the runtime 
 
 ```sh
 git lfs install
-git lfs pull --include="background/public/models/**"
+git lfs pull --include="background/public/models/**,storyboard_mock/dayone-sim/public/characters/*.glb,storyboard_mock/dayone-sim/public/models/**"
 cd storyboard_mock/dayone-sim
 npm install
 npm run dev
@@ -23,9 +23,9 @@ notepad .env
 
 The template defaults to `AI_PROVIDER=gemini`. Set `GEMINI_API_KEY` and `GEMINI_MODEL` to an available model ID for your Google project. Gemini uses the [official Google GenAI SDK](https://github.com/googleapis/js-genai) with JSON schema output. Alternatively set `AI_PROVIDER=openai`, `OPENAI_API_KEY` and `OPENAI_MODEL`; the existing OpenAI Responses API adapter retains `gpt-5.4-mini` as its default when the model is blank. Restart after changing `.env`.
 
-`config.ts` resolves `.env` relative to its own server directory, even if the process starts from the repository root. Existing process environment variables take precedence. Never put keys in `VITE_*` variables or browser code. Root and project ignore rules exclude local `.env*` files except the safe example.
+`config.ts` resolves `.env` relative to its own server directory, even if the process starts from the repository root. Host environment variables take precedence for text providers. Keep credentials server-side. Root and project ignore rules exclude local `.env*` files except the safe example.
 
-The local server uses the ElevenLabs bridge reviewed from `origin/feat/ai-characters` at `cf28a1a`. Set a newly rotated `ELEVENLABS_API_KEY` in this directory’s ignored `.env` to enable it. When a reply includes an `audioId`, the browser can play that approved line through `GET /api/speech/:audioId`. Captions arrive with the reply. Browser speech handles missing credentials, unavailable audio and blocked playback. The external character router has different session, roster and overhearing contracts, so `AI_BACKEND_URL` stays reserved.
+The server uses the ElevenLabs bridge from `origin/feat/ai-characters` at `cf28a1a`. After replacing the retired key, put the new `ELEVENLABS_API_KEY` and `ELEVENLABS_KEY_ROTATED=true` together in this directory’s ignored `.env` and restart. Run `npm run test:tts-live` to verify MP3 delivery for one office, phone and meeting line. Captions arrive with each reply. An `audioId` allows the browser to play an approved line through `GET /api/speech/:audioId`. Browser speech handles missing credentials, unavailable audio and blocked playback. `AI_BACKEND_URL` remains reserved for a compatible external service.
 
 The stable endpoints are `GET /api/health`, `POST /api/npc/respond`, `POST /api/meeting/question` and `POST /api/evaluate`. Health reports provider and boolean key availability, never credentials or URLs. Provider errors return HTTP 200 with a valid scripted payload and `fallback: true`; invalid requests return 400. Zero activity returns 0 without an AI call. All scores are deterministic and capped by completed activity; the model only phrases feedback.
 
@@ -39,10 +39,12 @@ The integrated Sales list has exactly **28 no-pickups, 19 two-step rejectors and
 
 `simulationEvents.ts` defines role, time/action/state triggers, effects, skill tags, learn cards, fallback lines and debrief records. Action logs and learn cards are available in Notes; the report includes moments that mattered, subject/resource links and unscored reflection. Download the learning journal before retrying to retain it. Retry cancels pending requests, speech callbacks and delayed calls/arrivals and clears the session; accessibility preference remains selected.
 
-`npm run build` packages the UI, the updated Blender interiors, supplied Hi3D models and model library notices in `dist/`. Run the Express server with `NODE_ENV=production` to serve the build and the simulation API together.
+`npm run build` packages the UI, character GLBs and VRMs, shared interiors, keyboard and model notices in `dist/`. The build checks binary structure, copied model bytes and credential exposure. Run `npm start` from this project to serve the build and the simulation API together using Node.js 24. Keep the repository layout for the server imports from `ai/` and `background/`.
 
-Run `npm test` for provider, API, spatial, event, score, funnel, retry and both-role API playthrough tests. Run `npm run lint` and `npm run build` for TypeScript and production checks. The browser tooling lives in `background/`; its dependencies must also be installed. `npm run test:playthrough` runs the integrated 3D path checks against `SHIFT_URL` (default localhost:3000).
+The existing character loader reads `public/characters/<role>.glb` for the player, boss, manager and visitors. The Analyst office also loads Sales Alex. Each GLB includes its 21 animation clips. The corresponding VRMs ship alongside them. Sales visitors appear when the simulation schedules their arrival.
 
-`npm run test:browser-state` uses the existing WebGL recovery controls to test both roles against Express, including typed phone calls, CRM/planning work, debrief, reflection export and clean retry. Both browser suites simulate a cloud speech outage. The state suite also simulates native audio completion. Use an offline server with blank text-provider keys for deterministic game responses. The separate 3D playthrough covers movement and model interactions.
+Run `npm test` for provider, API, spatial, event, score, asset and lifecycle tests. Run `npm run lint` and `npm run build` for TypeScript and production checks. The browser tooling also needs the dependencies in `background/`. After building, `npm run test:playthrough`, `npm run test:scene` and `npm run test:browser-state` each start an isolated production server on a free loopback port and close it on exit. Set `SHIFT_URL` only when deliberately testing an existing server.
+
+`npm run test:browser-state` covers typed calls, CRM and planning work, debrief, reflection export and clean retry. The browser fixtures use scripted text and simulate cloud speech failure. The 3D playthrough covers movement, physical HDMI interactions and the meeting reminder. Run `npm run test:openai-live` and `npm run test:gemini-live` for real NPC, meeting and evaluation responses. Each sends synthetic shift data and exits with a failure if the provider falls back.
 
 [Production spec](../../PRODUCTION_SPEC.md) · [Storyline](../../STORYLINE.md) · [Asset checklist](../../doc/Asset_Requirements_Audit.md)
