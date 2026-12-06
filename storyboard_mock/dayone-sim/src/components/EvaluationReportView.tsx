@@ -30,7 +30,7 @@ export function EvaluationReportView({
   ];
 
   return (
-    <main className="min-h-screen w-full bg-stone-100 text-stone-900 overflow-y-auto px-6 py-10 md:px-12">
+    <main className="h-screen w-full bg-stone-100 text-stone-900 overflow-y-auto overscroll-contain px-6 py-10 md:px-12">
       <div className="max-w-3xl mx-auto space-y-8">
         <header className="flex items-center justify-between border-b border-stone-200 pb-4">
           <span className="text-base font-bold tracking-tight text-stone-900">CareerSim</span>

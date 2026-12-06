@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { NpcAction, NpcEmotion, SceneCharacterId } from '../types/simulation';
-import { playClip, type CharacterModelInstance } from './characterModels';
+import { animateLocomotion, playClip, type CharacterModelInstance } from './characterModels';
 
 /** A real chair: where the sitter's hips go, which way the chair faces, and its measured seat height. */
 export interface SeatSpot {
@@ -156,6 +156,7 @@ export interface CharacterRig {
   action: NpcAction;
   emotion: NpcEmotion;
   walkPhase: number;
+  speed: number;
   visibleInScene: boolean;
   hitProxy: THREE.Mesh;
   heightScale: number;
@@ -531,6 +532,7 @@ function buildRigFromAppearance(
     action: 'stay',
     emotion: 'neutral',
     walkPhase: 0,
+    speed: 0,
     visibleInScene: true,
     hitProxy,
     heightScale: cfg.heightScale,
@@ -601,6 +603,7 @@ export function updateCharacterRig(
 
   const damp = 1 - Math.exp(-8 * dt);
   let isWalking = false;
+  const beforeX = rig.root.position.x, beforeZ = rig.root.position.z;
 
   // Waypoint walking movement
   if (rig.waypoints.length > 0) {
@@ -623,10 +626,15 @@ export function updateCharacterRig(
       rig.root.position.x = nextWp.x;
       rig.root.position.z = nextWp.z;
       rig.waypoints.shift();
-    } else if (dist > 0.08) {
+    } else if (dist > 0.015) {
       rig.isSeated = false;
-      const moveSpeed = rig.id === 'customer_cafe' ? 1.85 : 1.38;
-      const step = Math.min(dist, moveSpeed * dt);
+      const desiredYaw = Math.atan2(_deltaVec.x, _deltaVec.z);
+      const turn = Math.max(0.15, Math.cos(normalizeAngle(desiredYaw - rig.root.rotation.y)));
+      const cruise = rig.id === 'customer_cafe' ? 1.5 : 1.05;
+      const braking = rig.waypoints.length === 1 ? Math.sqrt(2 * 3 * dist) : cruise;
+      const targetSpeed = Math.min(cruise, braking) * turn;
+      rig.speed += THREE.MathUtils.clamp(targetSpeed - rig.speed, -4 * dt, 3 * dt);
+      const step = Math.min(dist, rig.speed * dt);
       _deltaVec.normalize();
       const nextX = rig.root.position.x + _deltaVec.x * step;
       const nextZ = rig.root.position.z + _deltaVec.z * step;
@@ -635,6 +643,7 @@ export function updateCharacterRig(
       const after = Math.hypot(nextX - playerHeadPos.x, nextZ - playerHeadPos.z);
       if (after < PERSONAL_SPACE_M && after < before) {
         rig.blockedFor += dt;
+        rig.speed = 0;
       } else {
         rig.blockedFor = 0;
         isWalking = true;
@@ -642,7 +651,6 @@ export function updateCharacterRig(
         rig.root.position.z = nextZ;
         rig.walkPhase += dt * (rig.id === 'customer_cafe' ? 9.5 : 7.2);
       }
-      const desiredYaw = Math.atan2(_deltaVec.x, _deltaVec.z);
       rig.root.rotation.y = lerpAngle(rig.root.rotation.y, desiredYaw, damp);
     } else {
       rig.root.position.x = nextWp.x;
@@ -672,10 +680,18 @@ export function updateCharacterRig(
   rig.bodyPivot.position.y = THREE.MathUtils.lerp(rig.bodyPivot.position.y, targetBodyY, damp);
 
   if (rig.model) {
-    playClip(rig.model, isWalking ? 'walk' : rig.isSeated ? 'sit' : rig.isSpeaking ? 'talk' : 'idle');
-    rig.model.root.position.y = rig.isSeated && rig.seat && rig.model.actions.sit
-      ? rig.seat.height - SIT_CLIP_SEAT_HEIGHT_M : 0;
-    rig.model.mixer.update(dt);
+    const speed = isWalking && dt > 0 ? Math.hypot(rig.root.position.x - beforeX, rig.root.position.z - beforeZ) / dt : 0;
+    if (isWalking) animateLocomotion(rig.model, speed, dt);
+    else {
+      rig.speed = 0;
+      playClip(rig.model, rig.isSeated ? 'sit' : rig.isSpeaking ? 'talk' : 'idle');
+      rig.model.mixer.update(dt);
+    }
+    const seated = rig.isSeated && rig.seat && rig.model.actions.sit;
+    rig.model.root.position.y = THREE.MathUtils.lerp(rig.model.root.position.y,
+      seated ? rig.seat!.height - SIT_CLIP_SEAT_HEIGHT_M : 0, damp);
+    rig.model.root.position.z = THREE.MathUtils.lerp(rig.model.root.position.z,
+      seated ? rig.model.seatOffset.z : 0, damp);
   }
 
   if (isWalking) {
@@ -865,6 +881,7 @@ const _handB = new THREE.Vector3();
 export interface PlayerPose {
   carryingLaptop: boolean;
   holdingCable: boolean;
+  speed?: number;
 }
 
 export function updatePlayerAvatarRig(
@@ -909,15 +926,14 @@ export function updatePlayerAvatarRig(
   rig.torso.position.y = 0.94 + Math.sin(elapsed * 2.2) * 0.01;
 
   if (rig.model) {
-    const carryClip = isMoving && rig.model.actions.walkCarry ? 'walkCarry' : 'carry';
-    playClip(rig.model, pose.carryingLaptop ? carryClip : isMoving ? 'walk' : 'idle');
-    rig.model.mixer.update(dt);
+    animateLocomotion(rig.model, pose.speed ?? (isMoving ? 1.05 : 0), dt, pose.carryingLaptop);
     // Laptop rests between both hands of the carry clip.
     rig.root.updateMatrixWorld(true);
     rig.model.bones.leftHand!.getWorldPosition(_handA);
     rig.model.bones.rightHand!.getWorldPosition(_handB);
     rig.carryAnchor.position.copy(rig.root.worldToLocal(_handA.add(_handB).multiplyScalar(0.5)));
-    rig.carryAnchor.position.y += 0.02;
+    // The wrist origin is inside the hand; the underside rests on its upper surface.
+    rig.carryAnchor.position.y += 0.012;
   }
 }
 
@@ -938,7 +954,7 @@ export function buildFirstPersonCarry(laptop: THREE.Object3D) {
   hold.rotation.x = 0.32;
   root.add(hold);
   // Hinge toward you, as on the avatar's forearms.
-  laptop.position.set(0, 0.016, 0);
+  laptop.position.set(0, 0.004, 0);
   laptop.rotation.set(0, Math.PI, 0);
   hold.add(laptop);
   const geometries: THREE.BufferGeometry[] = [];

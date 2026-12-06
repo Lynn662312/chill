@@ -13,7 +13,7 @@ const [outDir, voiceDir, baseUrl = 'http://127.0.0.1:3123'] = process.argv.slice
 const narration = JSON.parse(fs.readFileSync(new URL('./narration.json', import.meta.url), 'utf8'));
 const durations = JSON.parse(fs.readFileSync(path.join(voiceDir, 'durations.json'), 'utf8'));
 const byId = Object.fromEntries(narration.map(n => [n.id, { ...n, dur: durations[n.id] }]));
-const W = 1280, H = 720, REACH = 2.2;
+const W = 1600, H = 900, REACH = 2.2;
 fs.rmSync(path.join(outDir, 'frames'), { recursive: true, force: true });
 fs.mkdirSync(path.join(outDir, 'frames'), { recursive: true });
 fs.mkdirSync(path.join(outDir, 'shots'), { recursive: true });
@@ -25,13 +25,19 @@ const context = await browser.newContext({ viewport: { width: W, height: H }, de
 const page = await context.newPage();
 page.setDefaultTimeout(45000);
 page.on('pageerror', e => console.log('  pageerror', e.message));
+const t00 = Date.now();
+// Waiting periods (AI replies, scoring, office loads) that make-video.py may play faster.
+const waits = [], pending = new Map();
+page.on('request', r => { if (/\/api\/(npc\/respond|meeting\/question|evaluate)$/.test(r.url())) pending.set(r, Date.now() / 1000); });
+page.on('requestfinished', r => { if (pending.has(r)) { waits.push([pending.get(r), Date.now() / 1000]); pending.delete(r); } });
+page.on('request', r => { if (r.url().endsWith('/api/npc/respond')) { const b = r.postDataJSON() || {}; console.log(`   ~${((Date.now() - t00) / 1000).toFixed(0)}s npc ${b.characterId || ''} ${b.triggerEvent || ''} ${b.userMessage ? 'msg' : ''}`); } });
 
 // Cloud speech is off for the recording; the browser voice is replaced by a reading-time timer so captions stay up.
 await page.route('**/api/speech/*', route => route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"browser speech"}' }));
 await page.addInitScript(() => {
   if (navigator.mediaDevices) navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('No microphone in the recording', 'NotAllowedError'); };
   window.speechSynthesis.speak = utterance => {
-    const ms = Math.max(1600, Math.min(7500, utterance.text.length * 42));
+    const ms = Math.max(1500, Math.min(6500, utterance.text.length * 38));
     utterance.onstart?.(); setTimeout(() => utterance.onend?.(), ms);
   };
   window.speechSynthesis.cancel = () => {};
@@ -69,10 +75,10 @@ await page.addInitScript(() => {
   #demo-sub .line{background:rgba(12,10,9,.78);padding:8px 14px;border-radius:10px;box-shadow:0 6px 20px rgba(0,0,0,.25)}
   #demo-card{position:fixed;inset:0;z-index:2147483645;pointer-events:none;display:flex;flex-direction:column;align-items:center;justify-content:center;
     background:radial-gradient(circle at 50% 40%,#292524 0%,#0c0a09 75%);color:#fff;font-family:Inter,system-ui,sans-serif;transition:opacity .8s;text-align:center}
-  #demo-card h1{font-size:64px;margin:0;font-weight:800;letter-spacing:-.02em}
+  #demo-card h1{font-size:84px;margin:0;font-weight:800;letter-spacing:-.02em}
   #demo-card h1 span{color:#f59e0b}
-  #demo-card p{margin:10px 0 0;font-size:22px;color:#e7e5e4}
-  #demo-card small{margin-top:34px;font-size:14px;color:#a8a29e;letter-spacing:.06em;text-transform:uppercase}
+  #demo-card p{margin:12px 0 0;font-size:28px;color:#e7e5e4}
+  #demo-card small{margin-top:40px;font-size:17px;color:#a8a29e;letter-spacing:.06em;text-transform:uppercase}
   #demo-cursor{position:fixed;left:0;top:0;width:22px;height:22px;z-index:2147483647;pointer-events:none;transition:opacity .2s}
   #demo-cursor .ring{position:absolute;left:-14px;top:-14px;width:28px;height:28px;border-radius:50%;border:3px solid #f59e0b;opacity:0;transform:scale(.4)}
   #demo-cursor.click .ring{animation:demoRing .45s ease-out}
@@ -83,6 +89,14 @@ await page.addInitScript(() => {
     const cursor = Object.assign(document.createElement('div'), { id: 'demo-cursor' });
     cursor.innerHTML = '<div class="ring"></div><svg width="22" height="22" viewBox="0 0 24 24"><path d="M3 2l7.5 19 2.6-7.9L21 10.5z" fill="#fff" stroke="#111" stroke-width="1.6" stroke-linejoin="round"/></svg>';
     document.body.append(sub, cursor);
+    // Chrome's screencast only sends a frame when something repaints; a near-invisible pixel that changes every
+    // animation frame keeps frames flowing on static pages (scrolling the report, typing, title cards).
+    const tick = Object.assign(document.createElement('div'), { id: 'demo-tick' });
+    tick.style.cssText = 'position:fixed;right:0;bottom:0;width:1px;height:1px;z-index:2147483647;pointer-events:none';
+    document.body.append(tick);
+    let odd = false;
+    const beat = () => { odd = !odd; tick.style.background = odd ? 'rgba(0,0,0,.02)' : 'rgba(0,0,0,.03)'; requestAnimationFrame(beat); };
+    requestAnimationFrame(beat);
     addEventListener('mousemove', e => { cursor.style.transform = `translate(${e.clientX}px,${e.clientY}px)`; }, true);
     addEventListener('mousedown', () => { cursor.classList.remove('click'); void cursor.offsetWidth; cursor.classList.add('click'); }, true);
   };
@@ -133,7 +147,7 @@ async function scene(id, actions = async () => {}, pad = 0.5) {
   const start = now();
   const chunks = chunksOf(n.text, n.dur);
   cues.push({ id, start, dur: n.dur, step: n.step, chunks });
-  await page.evaluate(([chip, chunks]) => window.demoSubtitle(chip, chunks), [n.id === 'intro' || n.id === 'outro' ? '' : n.step, chunks]);
+  // Subtitles are burned into a caption band under the game when the video is encoded (make-video.py).
   console.log(`[${(start - cues[0].start).toFixed(1)}s] ${id}`);
   await actions();
   const left = start + n.dur + pad - now();
@@ -143,7 +157,12 @@ async function scene(id, actions = async () => {}, pad = 0.5) {
 
 // --- game helpers (adapted from tools/dayone-playthrough.mjs) ---
 const button = name => page.getByRole('button', { name, exact: true });
-async function typeInto(locator, text, delay = 22) { await locator.click(); await locator.pressSequentially(text, { delay }); }
+async function typeInto(locator, text, delay = 22) {
+  await locator.click();
+  const began = Date.now() / 1000;
+  await locator.pressSequentially(text, { delay });
+  waits.push([began, Date.now() / 1000]); // typing plays faster in the final cut
+}
 async function glide(x, y, steps = 14) { await page.mouse.move(x, y, { steps }); }
 async function clickLocator(locator) {
   const box = await locator.boundingBox();
@@ -204,18 +223,26 @@ async function faceYaw(desired) {
   }
   throw new Error('Could not turn to yaw ' + desired.toFixed(2));
 }
-async function walkRoute(route) {
+async function walkRoute(route, legTimeout = 60000) {
   await faceYaw(0);
   const where = () => page.evaluate(() => window.shiftFrame.scene.getObjectByName('player_avatar').position.toArray());
+  const side = { w: ['a', 'd'], s: ['d', 'a'], a: ['s', 'w'], d: ['w', 's'] };
   for (const [key, axis, target] of route) {
     const sign = key === 'd' || key === 's' ? 1 : -1, index = { x: 0, z: 2 }[axis];
     const remaining = async () => sign * (target - (await where())[index]);
-    if (await remaining() > 0.7) {
-      await page.keyboard.down(key);
-      try {
-        await page.waitForFunction(({ sign, axis, target }) =>
-          sign * (target - window.shiftFrame.scene.getObjectByName('player_avatar').position[axis]) <= 0.7, { sign, axis, target }, { timeout: 60000 });
-      } finally { await page.keyboard.up(key); }
+    const started = Date.now();
+    let last = await remaining(), stalled = 0, dodges = 0;
+    // Hold the key; if someone stands in the way, step aside, then carry on along the leg.
+    while (last > 0.7) {
+      if (Date.now() - started > legTimeout) throw new Error(`Walking ${key} to ${axis}=${target} stopped at ${(await where()).join(', ')}`);
+      await page.keyboard.down(key); await pause(0.25); await page.keyboard.up(key);
+      const r = await remaining();
+      stalled = r > last - 0.05 ? stalled + 1 : 0; last = r;
+      if (stalled >= 3) {
+        const dodge = side[key][dodges++ % 2];
+        await page.keyboard.down(dodge); await pause(0.7); await page.keyboard.up(dodge);
+        stalled = 0;
+      }
     }
     for (let tap = 0; (await remaining()) > 0 && tap < 40; tap++) {
       await page.keyboard.down(key);
@@ -258,9 +285,22 @@ async function setView(view) {
   await page.waitForFunction(t => window.shiftFrame.scene.getObjectByName('player_avatar').visible === t, view === 'third');
 }
 const notSpeaking = () => page.waitForFunction(() => !document.querySelector('[data-testid="live-caption-bar"] [aria-label="Speaking audio"]'), null, { timeout: 60000 });
+// Wait until the office and its key GLB models are on screen (same check as tools/dayone-playthrough.mjs).
+const officeModels = {
+  'BeliFlow Sales office': ['sales-shell', 'reception', 'product_samples', 'deal_bell'],
+  'BeliFlow Product Manager studio': ['studio-shell', 'monitor'],
+};
 async function officeReady(office) {
-  await page.waitForFunction(o => document.querySelector('canvas[aria-label]')?.getAttribute('aria-label') === o
-    && document.querySelector('[data-testid="office-canvas-mount"]')?.getAttribute('aria-busy') === 'false', office, { timeout: 120000 });
+  const began = Date.now() / 1000;
+  await page.waitForFunction(({ office, expected }) => {
+    const models = new Set();
+    window.shiftFrame?.scene.traverse(o => { if (o.userData.assetSource === 'glb') models.add(o.userData.assetId); });
+    return document.querySelector('canvas[aria-label]')?.getAttribute('aria-label') === office
+      && document.querySelector('[data-testid="office-canvas-mount"]')?.getAttribute('aria-busy') === 'false'
+      && [...expected, 'player-workstation', 'telephone', 'laptop', 'handbook'].every(id => models.has(id));
+  }, { office, expected: officeModels[office] }, { timeout: 120000 });
+  waits.push([began, Date.now() / 1000]);
+  await pause(1.2); // let textures upload before the view is shown
 }
 async function say(text) {
   const reply = page.waitForResponse(r => r.url().endsWith('/api/npc/respond') && r.request().postDataJSON()?.userMessage === text, { timeout: 90000 });
@@ -292,6 +332,8 @@ let ok = false;
 try {
   await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
   await button('Become a Sales').waitFor();
+  await page.waitForLoadState('networkidle').catch(() => {});
+  await pause(2);
   await page.evaluate(() => { window.demoCursor(false); window.demoCard('<h1>Career<span>Sim</span></h1><p>Experience the role before choosing the career</p><small>Team Chill Chill · ATOX AI for Malaysia 2026 · Education, Skills &amp; Employment</small>'); });
   await page.mouse.move(W / 2, H * 0.8);
   await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 90, maxWidth: W, maxHeight: H, everyNthFrame: 1 });
@@ -326,7 +368,7 @@ try {
 
   await scene('notes', async () => {
     await clickLocator(button('Toggle notes'));
-    await typeInto(page.getByLabel('Your notes'), 'Day 1: call list, ask the agency for more numbers, log buyers in CRM.', 18);
+    await typeInto(page.getByLabel('Your notes'), 'Ask the agency for more numbers. Log buyers in CRM.', 6);
     await clickLocator(page.getByRole('checkbox', { name: 'Allow typing during phone calls' }));
     await pause(0.8);
     await clickLocator(button('Close notes'));
@@ -351,23 +393,39 @@ try {
   await scene('buyer', async () => {
     await clickProp('phone');
     await dial('555-0229');
-    await say('Hello Auntie, I am calling from BeliFlow. How is the bakery doing, and what would help you get more customers?');
-    await say('That sounds great. Roughly what budget do you have in mind, and would posters and online ads help?');
+    await say('Hello Auntie, I am calling from BeliFlow. What would help your bakery get more customers, and roughly what budget do you have?');
     await pause(1.0);
     await hangUp();
   }, 0.2);
 
+  await scene('walkin', async () => {
+    await setView('third');
+    const walkInBegan = Date.now() / 1000;
+    const arrived = await page.waitForFunction(() => {
+      const c = window.shiftFrame.scene.getObjectByName('character_customer_handicraft');
+      const a = window.shiftFrame.scene.getObjectByName('player_avatar').position;
+      return c?.visible && Math.hypot(c.position.x - a.x, c.position.z - a.z) < 3.2;
+    }, null, { timeout: 45000 }).then(() => true, () => false);
+    console.log('   walk-in arrival:', arrived);
+    waits.push([walkInBegan, Date.now() / 1000]);
+    if (!arrived) { await setView('first'); return; }
+    await pause(0.6); await notSpeaking();
+    await say('Hi Auntie Mei Lin, thanks for coming in! I noted about RM 2,200 for posters and online ads. I will plan it with my boss today and call you back.');
+    await pause(0.6);
+    await setView('first');
+  }, 0.2);
+
   await scene('crm', async () => {
     await clickProp('pc_desk', 'Work laptop');
-    await typeInto(page.getByLabel('Windows password'), 'careersim2026', 45);
+    await typeInto(page.getByLabel('Windows password'), 'careersim2026', 25);
     await clickLocator(button('Sign in'));
     const crm = button('CRM Tracker'); await crm.waitFor();
     const cb = await crm.boundingBox(); await glide(cb.x + cb.width / 2, cb.y + cb.height / 2); await crm.dblclick();
-    await typeInto(page.getByPlaceholder('Shop or client name'), 'Sweet Crumb Bakery', 18);
-    await typeInto(page.getByPlaceholder('Budget or timeline'), 'About RM 2,200', 18);
-    await typeInto(page.getByPlaceholder('What do they need?'), 'More customers: posters and online ads first.', 14);
+    await typeInto(page.getByPlaceholder('Shop or client name'), 'Sweet Crumb Bakery', 6);
+    await typeInto(page.getByPlaceholder('Budget or timeline'), 'About RM 2,200', 6);
+    await typeInto(page.getByPlaceholder('What do they need?'), 'More customers: posters and online ads.', 5);
     await clickLocator(button('Save'));
-    await typeInto(page.getByPlaceholder('A few lines on who is worth following up, and why'), 'Follow up the bakery first: clear need and budget.', 14);
+    await typeInto(page.getByPlaceholder('A few lines on who is worth following up, and why'), 'Follow up the bakery first.', 6);
     await pause(1.0);
   }, 0.2);
 
@@ -377,7 +435,21 @@ try {
     await pause(1.2);
     await setView('third');
     await pause(0.8);
-    await walkRoute(salesRoute);
+    for (let attempt = 0; ; attempt++) {
+      try { await walkRoute(salesRoute, 25000); break; }
+      catch (e) {
+        // Usually Boss Richard's scheduled check-in standing in the aisle: let him finish and walk off, then carry on.
+        console.log('   route blocked:', e.message.slice(0, 90));
+        if (attempt >= 2) throw e;
+        const began = Date.now() / 1000;
+        await page.waitForFunction(() => {
+          const s = window.shiftFrame.scene, a = s.getObjectByName('player_avatar').position;
+          return ['character_boss', 'character_customer_handicraft'].every(n => {
+            const c = s.getObjectByName(n); return !c?.visible || Math.hypot(c.position.x - a.x, c.position.z - a.z) > 2.2; });
+        }, null, { timeout: 40000 }).catch(() => {});
+        waits.push([began, Date.now() / 1000]);
+      }
+    }
     await faceYaw(0);
     const cable = page.getByText('Pick up the HDMI cable on the meeting table.');
     await page.keyboard.down('w');
@@ -429,15 +501,29 @@ try {
 
   await scene('report2', async () => {
     await page.mouse.move(W / 2, H * 0.6, { steps: 10 });
-    for (let i = 0; i < 9; i++) { await page.mouse.wheel(0, 260); await pause(0.95); }
+    // Chrome's screencast does not show native scrolling, so glide the report up with a transform instead.
+    await page.evaluate(seconds => new Promise(done => {
+      const main = document.querySelector('[data-testid="overall-score"]').closest('main');
+      const distance = Math.max(0, main.scrollHeight - innerHeight);
+      const began = performance.now();
+      const step = now => {
+        const k = Math.min(1, (now - began) / (seconds * 1000));
+        const eased = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+        main.style.transform = `translateY(${-distance * eased}px)`;
+        k < 1 ? requestAnimationFrame(step) : done();
+      };
+      requestAnimationFrame(step);
+    }), 8.5);
   }, 0.2);
 
   await scene('analyst', async () => {
-    const next = page.getByRole('button', { name: /^Try another role/ });
-    await next.scrollIntoViewIfNeeded(); await pause(0.6);
-    await clickLocator(next);
+    await page.evaluate(() => { window.demoCursor(false); window.demoCard('<small style="margin:0;color:#f59e0b">Role 2</small><h1 style="font-size:64px;margin-top:10px">Product Analyst</h1><p>BeliFlow product studio</p>'); });
+    await pause(0.9); // the card is opaque now: undo the transform and click for real underneath it
+    await page.evaluate(() => { document.querySelector('[data-testid="overall-score"]').closest('main').style.transform = ''; });
+    await page.getByRole('button', { name: /^Try another role/ }).click();
     await officeReady('BeliFlow Product Manager studio');
-    await pause(1.5);
+    await page.evaluate(() => { window.demoCard(null); window.demoCursor(true); });
+    await pause(0.8);
     await setView('third'); await pause(0.6);
     // A slow look around the studio.
     await page.mouse.move(W / 2 - 200, H * 0.56); await page.mouse.down();
@@ -472,6 +558,7 @@ try {
   await pause(0.3).catch(() => {});
   fs.writeFileSync(path.join(outDir, 'frames.json'), JSON.stringify(frames));
   fs.writeFileSync(path.join(outDir, 'cues.json'), JSON.stringify(cues, null, 1));
+  fs.writeFileSync(path.join(outDir, 'waits.json'), JSON.stringify(waits));
   console.log(ok ? 'DONE' : 'INCOMPLETE', frames.length, 'frames');
   await browser.close();
   process.exitCode = ok ? 0 : 1;

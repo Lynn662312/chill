@@ -12,7 +12,9 @@ npm run dev
 
 Open [CareerSim on localhost](http://localhost:3000). On Windows PowerShell, use `npm.cmd` if script execution is restricted.
 
-Both buttons launch the same simulation server. **Become a Sales** starts the Sales Executive shift on the BeliFlow sales floor. **Become a Product Analyst** starts the product planning shift in the Product Manager studio. Walk with WASD or the arrow keys, drag to look, and use V to switch views. Click the handbook for the desk and colleague PC passwords. Carry the laptop to the glass meeting room to present.
+Both buttons launch the same simulation server. **Become a Sales** starts the Sales Executive shift on the BeliFlow sales floor. **Become a Product Analyst** starts the product planning shift in the Product Manager studio. Walk with WASD or the arrow keys, hold Shift to walk faster, drag to look, and use V to switch views. Click the handbook for the desk and colleague PC passwords. Carry the laptop to the glass meeting room to present.
+
+Use the gear or Esc to pause. Esc closes an open device first and resumes an open pause menu. The menu also offers a confirmed restart or return to role selection. Pausing freezes the shift and stops microphone capture and speech; pending AI replies are cancelled. Resume preserves your progress. Restart clears the entire shift, including calls, notes, devices and typing preference.
 
 Create `.env` in **this server directory**, preserving any existing file:
 

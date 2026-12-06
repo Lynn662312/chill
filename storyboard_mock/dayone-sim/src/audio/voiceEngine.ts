@@ -32,6 +32,18 @@ function getVoiceProfile(characterId: CharacterId): VoiceProfile {
 }
 
 class VoiceAndAudioEngine {
+  private paused = false;
+  public setPaused(paused: boolean): void {
+    this.paused = paused;
+    if (paused) {
+      this.stopSpeaking();
+      this.stopListening();
+      // Close the context so queued ring/DTMF sounds cannot replay on resume.
+      void this.audioCtx?.close().catch(() => {});
+      this.audioCtx = null;
+      this.ambientSource = null;
+    }
+  }
   private speechVersion = 0;
   private clip: HTMLAudioElement | null = null;
   private speechTimer: ReturnType<typeof setTimeout> | undefined;
@@ -45,6 +57,7 @@ class VoiceAndAudioEngine {
   private isRecognizing = false;
 
   private ensureAudioContext(): AudioContext | null {
+    if (this.paused) return null;
     if (typeof window === 'undefined') return null;
     if (!this.audioCtx) {
       const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
@@ -265,6 +278,7 @@ class VoiceAndAudioEngine {
       onInterrupt?: () => void;
     } = {}
   ): void {
+    if (this.paused) return;
     this.stopSpeaking();
     const version = this.speechVersion;
     this.replay = () => this.speakAsCharacter(characterId, text, options);
@@ -388,6 +402,7 @@ class VoiceAndAudioEngine {
     onError: (reason: string) => void;
     onEnd?: () => void;
   }): boolean {
+    if (this.paused) return false;
     if (typeof window === 'undefined') return false;
     const w = window as unknown as {
       SpeechRecognition?: SpeechRecognitionCtor;

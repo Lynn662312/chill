@@ -2,6 +2,7 @@
 // This checks state/accessibility, while background/tools/dayone-playthrough.mjs checks physical 3D navigation.
 import assert from 'node:assert/strict';
 import { launch, mockVoiceOutage } from '../../../background/tools/browser.mjs';
+import { verifyPauseLifecycle } from './pause-browser.mjs';
 import { createInitialLeads, createInitialMemory, computeActivityMetrics } from '../src/logic/simulationRules.ts';
 
 const base = process.env.SHIFT_URL || 'http://127.0.0.1:3000';
@@ -170,6 +171,7 @@ try {
   assertFreshShift(await finish(), 'sales', idle.memory);
   assert.deepEqual(errors, []);
   console.log('PASS Product Analyst UI: requests, plan, notes, learning cards, debrief, clean role switch and zero-activity retry.');
+  await verifyPauseLifecycle(browser, base);
 } catch (error) {
   console.error('Observed dialogue counts', await page.evaluate(() => ({ captions: window.captionLines.length, native: window.nativeLines?.length ?? 0 })));
   throw error;

@@ -68,6 +68,55 @@ test('retry cancels delayed arrivals and invalidates pending request and voice c
   assert.equal(arrivals,0); assert.equal(aborted,true); assert.equal(scope.isCurrent(old),false);
 });
 
+test('pause retains timer remainders and cannot advance deadlines, arrivals or reminders', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let wall = 0;
+  t.mock.method(performance, 'now', () => wall);
+  const advance = (ms: number) => { wall += ms; t.mock.timers.tick(ms); };
+  const scope = new SessionScope();
+  let memory = { ...createInitialMemory('sales'), elapsedSeconds: 1199 };
+  let arrivals = 0, reminders = 0;
+  scope.later(() => { memory = trackMemoryChange(memory, { ...memory, elapsedSeconds: 1200 }); }, 1000);
+  scope.later(() => arrivals++, 600);
+  scope.later(() => reminders++, 1400);
+  advance(400);
+  scope.pause(); scope.pause();
+  advance(20 * 60 * 1000);
+  assert.equal(memory.elapsedSeconds, 1199);
+  assert.equal(arrivals + reminders, 0);
+  scope.resume();
+  advance(199); assert.equal(arrivals, 0);
+  advance(1); assert.equal(arrivals, 1);
+  advance(399); assert.equal(memory.elapsedSeconds, 1199);
+  advance(1); assert.equal(memory.elapsedSeconds, 1200);
+  advance(400); assert.equal(reminders, 1);
+  scope.reset(); advance(99999); assert.equal(reminders, 1);
+});
+
+test('late replies remain stale after pause/resume and reset, even when a transport ignores abort', async t => {
+  const scope = new SessionScope();
+  let resolveReply!: (response: Response) => void;
+  let signal: AbortSignal | undefined;
+  t.mock.method(globalThis, 'fetch', (_url: RequestInfo | URL, init?: RequestInit) => {
+    signal = init?.signal ?? undefined;
+    return new Promise<Response>(resolve => { resolveReply = resolve; });
+  });
+  const old = scope.token();
+  const pending = scope.fetch('/api/npc/respond', {});
+  scope.pause();
+  assert.ok(signal?.aborted);
+  await assert.rejects(scope.fetch('/api/meeting/question', {}), { name: 'AbortError' });
+  scope.resume();
+  resolveReply(new Response('{"reply":"old shift"}'));
+  await pending;
+  assert.equal(scope.isCurrent(old), false);
+  const resumed = scope.token();
+  scope.later(() => assert.fail('arrival leaked into restarted role'), 1);
+  scope.reset();
+  assert.equal(scope.isCurrent(resumed), false);
+  assert.equal(scope.isPaused(), false);
+});
+
 test('scores always respect activity ceiling; reflection never changes scoring', () => {
   const memory=createInitialMemory('sales'); memory.notes='Budget RM 2200';
   const cap=computeActivityMetrics(memory).maxAllowedScore;

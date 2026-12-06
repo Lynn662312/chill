@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 
 interface DeskPhoneHUDProps {
+  paused?: boolean;
   dialedNumber: string;
   onDialInput: (digit: string) => void;
   onSetDialedNumber: (value: string) => void;
@@ -42,6 +43,7 @@ const KEYPAD_KEYS: { digit: string; letters: string }[] = [
 ];
 
 export function DeskPhoneHUD({
+  paused = false,
   dialedNumber,
   onDialInput,
   onSetDialedNumber,
@@ -67,11 +69,12 @@ export function DeskPhoneHUD({
       setOnHold(false);
       return;
     }
+    if (paused) return;
     const timer = window.setInterval(() => {
       setCallSeconds((s) => s + 1);
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [activeCallLabel]);
+  }, [activeCallLabel, paused]);
 
   const formatTimer = (sec: number) => {
     const mm = String(Math.floor(sec / 60)).padStart(2, '0');

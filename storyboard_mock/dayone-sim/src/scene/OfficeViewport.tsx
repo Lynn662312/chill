@@ -92,6 +92,7 @@ interface OfficeViewportProps {
   viewMode: ViewMode;
   controlsLocked: boolean;
   preview: boolean;
+  paused: boolean;
   characterDirectives: Record<SceneCharacterId, SceneCharacterDirective>;
   phoneActive: boolean;
   slides: SlideItem[];
@@ -144,6 +145,7 @@ export function OfficeViewport({
   viewMode,
   controlsLocked,
   preview,
+  paused,
   characterDirectives,
   phoneActive,
   slides,
@@ -174,6 +176,8 @@ export function OfficeViewport({
   const boardRef = useRef<((cards: BoardCard[]) => void) | null>(null);
   useEffect(() => { boardRef.current?.(board); }, [board]);
   const previewRef = useRef(preview);
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
   previewRef.current = preview;
   const presetRef = useRef<CameraPreset>(cameraPreset);
   const viewModeRef = useRef<ViewMode>(viewMode);
@@ -528,6 +532,8 @@ export function OfficeViewport({
     let dragStartY = 0;
     let dragMoved = false;
     const keysDown = new Set<string>();
+    const playerVelocity = new THREE.Vector2();
+    let avatarYaw = playerYaw;
 
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
@@ -870,18 +876,33 @@ export function OfficeViewport({
       }
       return true;
     };
-    // The carried laptop's front edge, ahead of the body in the direction you face.
-    const laptopClear = (x: number, z: number) =>
-      collision.isFree(x - Math.sin(playerYaw) * CARRY_REACH_M, z - Math.cos(playerYaw) * CARRY_REACH_M, 0.06);
+    // Both sides and both edges of the laptop, including the forearms. A centre ray misses corners.
+    const laptopClear = (x: number, z: number, yaw = playerRig.root.rotation.y) => {
+      for (const forward of [0.14, CARRY_REACH_M]) for (const side of [-0.25, 0, 0.25]) {
+        if (!collision.isFree(x + Math.sin(yaw) * forward + Math.cos(yaw) * side,
+          z + Math.cos(yaw) * forward - Math.sin(yaw) * side, 0.04)) return false;
+      }
+      return true;
+    };
     const playerCanStand = (x: number, z: number, fromX: number, fromZ: number, carrying: boolean) =>
       clearOfPeople(x, z, fromX, fromZ) && (!carrying || laptopClear(x, z));
 
     const tick = () => {
       if (disposed) return;
       const now = performance.now();
+      // Sampling continues while paused; its wall time never advances animations or movement.
+      if (pausedRef.current) {
+        lastTime = now;
+        keysDown.clear();
+        playerVelocity.set(0, 0);
+        dragging = false;
+        frameId = window.setTimeout(tick, 50);
+        return;
+      }
       const frameSeconds = (now - lastTime) / 1000;
-      const dt = Math.min(.08, frameSeconds);
-      const walkSeconds = Math.min(.18, frameSeconds);
+      // One bounded delta for movement AND gait; software WebGL must not move faster than its feet.
+      const dt = Math.min(.18, frameSeconds);
+      const walkSeconds = dt;
       lastTime = now;
       elapsed += dt;
 
@@ -891,13 +912,15 @@ export function OfficeViewport({
       // WASD / Arrow walking. The meeting room is part of the office: the player walks in and
       // out on their own, and the camera never cuts or moves them.
       let isPlayerMoving = false;
+      const beforePlayerX = playerPos.x, beforePlayerZ = playerPos.z;
       const canWalk = furnished && !controlsLockedRef.current && WALKABLE_PRESETS.includes(currentPreset);
       const carrying = laptopStateRef.current === 'carrying' && !laptopPlacedRef.current;
 
       // Turning on the spot with the laptop next to a wall or desk: step back until it is clear.
       if (canWalk && carrying && !laptopClear(playerPos.x, playerPos.z)) {
-        const back = collision.move(playerPos.x, playerPos.z, Math.sin(playerYaw) * 1.6 * walkSeconds,
-          Math.cos(playerYaw) * 1.6 * walkSeconds, PERSON_RADIUS_M);
+        const bodyYaw = playerRig.root.rotation.y;
+        const back = collision.move(playerPos.x, playerPos.z, -Math.sin(bodyYaw) * 0.6 * walkSeconds,
+          -Math.cos(bodyYaw) * 0.6 * walkSeconds, PERSON_RADIUS_M);
         if (clearOfPeople(back.x, back.z)) { playerPos.x = back.x; playerPos.z = back.z; }
       }
 
@@ -912,20 +935,23 @@ export function OfficeViewport({
         if (keysDown.has('KeyD') || keysDown.has('ArrowRight')) strafeInput += 1;
         if (keysDown.has('KeyA') || keysDown.has('ArrowLeft')) strafeInput -= 1;
 
-        if (forwardInput !== 0 || strafeInput !== 0) {
-          isPlayerMoving = true;
-          const len = Math.hypot(forwardInput, strafeInput);
+        if (forwardInput !== 0 || strafeInput !== 0 || playerVelocity.length() > 0.01) {
+          const len = Math.hypot(forwardInput, strafeInput) || 1;
           const nf = forwardInput / len;
           const ns = strafeInput / len;
 
-          const speed = 3.1;
+          const speed = keysDown.has('ShiftLeft') || keysDown.has('ShiftRight') ? 1.65 : 1.05;
           const forwardX = -Math.sin(playerYaw);
           const forwardZ = -Math.cos(playerYaw);
           const rightX = Math.cos(playerYaw);
           const rightZ = -Math.sin(playerYaw);
 
-          const nextX = playerPos.x + (forwardX * nf + rightX * ns) * speed * walkSeconds;
-          const nextZ = playerPos.z + (forwardZ * nf + rightZ * ns) * speed * walkSeconds;
+          const ease = 1 - Math.exp(-10 * dt);
+          playerVelocity.x = THREE.MathUtils.lerp(playerVelocity.x, (forwardX * nf + rightX * ns) * speed, ease);
+          playerVelocity.y = THREE.MathUtils.lerp(playerVelocity.y, (forwardZ * nf + rightZ * ns) * speed, ease);
+          const nextX = playerPos.x + playerVelocity.x * walkSeconds;
+          const nextZ = playerPos.z + playerVelocity.y * walkSeconds;
+          avatarYaw = currentViewMode === 'first' ? playerYaw : Math.atan2(-playerVelocity.x, -playerVelocity.y);
 
           // People are solid too, and a carried laptop must not poke into furniture or glass. Check in
           // 10 cm steps: a slow frame can cover half a metre, and you still get right up to the edge.
@@ -950,6 +976,22 @@ export function OfficeViewport({
         }
       } else {
         keysDown.clear();
+        playerVelocity.set(0, 0);
+      }
+      const playerSpeed = dt > 0 ? Math.hypot(playerPos.x - beforePlayerX, playerPos.z - beforePlayerZ) / dt : 0;
+      isPlayerMoving = playerSpeed > 0.025;
+      if (!isPlayerMoving) avatarYaw = playerYaw;
+      // Test the whole turn, not just its endpoint: a laptop corner can sweep through a desk.
+      if (carrying) {
+        const bodyYaw = playerRig.root.rotation.y;
+        const difference = Math.atan2(Math.sin(avatarYaw + Math.PI - bodyYaw), Math.cos(avatarYaw + Math.PI - bodyYaw));
+        const steps = Math.max(1, Math.ceil(Math.abs(difference) / (Math.PI / 18)));
+        for (let step = 1; step <= steps; step++) {
+          if (!laptopClear(playerPos.x, playerPos.z, bodyYaw + difference * step / steps)) {
+            avatarYaw = bodyYaw - Math.PI;
+            break;
+          }
+        }
       }
 
       // The avatar rig always updates (its anchors carry the laptop and cable in 1st person too).
@@ -957,9 +999,10 @@ export function OfficeViewport({
       const placed = lState === 'carrying' && laptopPlacedRef.current;
       const inHands = lState === 'carrying' && !placed;
       const stage = hdmiStageRef.current;
-      updatePlayerAvatarRig(playerRig, playerPos, playerYaw, isPlayerMoving, dt, elapsed, {
+      updatePlayerAvatarRig(playerRig, playerPos, avatarYaw, isPlayerMoving, dt, elapsed, {
         carryingLaptop: inHands,
         holdingCable: stage === 'held',
+        speed: playerSpeed,
       });
       playerRig.root.visible = currentViewMode === 'third' && currentPreset !== 'pc' && currentPreset !== 'phone';
       playerRig.root.updateMatrixWorld(true);

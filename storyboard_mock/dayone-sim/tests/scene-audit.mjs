@@ -115,7 +115,7 @@ try {
       let inlay = null;
       scene.traverse(o => { if (!inlay && o.userData.assetId === 'desk-inlay') inlay = o.parent; });
       const props = {};
-      for (const name of ['desk_laptop', 'meeting_laptop', 'hdmi_hub']) {
+      for (const name of ['desk_keyboard', 'desk_laptop', 'meeting_laptop', 'hdmi_hub']) {
         const object = scene.getObjectByName(name);
         object.updateWorldMatrix(true, true);
         const min = new V(Infinity, Infinity, Infinity), max = new V(-Infinity, -Infinity, -Infinity);
@@ -134,6 +134,9 @@ try {
         }
         props[name] = +(min.y - top).toFixed(4);
         if (Math.abs(min.y - top) > 0.004) problems.push(`${name} is ${(min.y - top).toFixed(3)} m off the surface`);
+        if (name === 'desk_keyboard' && (Math.abs(max.x - min.x - 0.44) > 0.01 || max.y - min.y > 0.05)) {
+          problems.push('keyboard must be 44 cm wide and rest flat');
+        }
       }
       for (const [name, lift] of Object.entries(nav.settled)) if (Math.abs(lift) > 0.06) problems.push(`${name} not settled (${lift})`);
 

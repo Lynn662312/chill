@@ -68,6 +68,10 @@ export function buildMissionProps(scene: THREE.Scene, renderer: THREE.WebGLRende
     return holder;
   }
   const inlay = prop(desk,'desk-inlay',[0,0,0]);
+  const keyboard = prop(desk,'keyboard',[.06,.006,.32]);
+  keyboard.name = 'desk_keyboard';
+  // The cleaned scan retains tall underside fragments. Keep its 44 cm width and a 35 mm profile.
+  keyboard.scale.y = 0.65;
   const deskLaptopGroup = laptop(desk,[.81,.006,.15]);
   const deskLaptopHit = hit(deskLaptopGroup,[0,.18,-.02],[.56,.38,.42],'pc_desk','Work laptop');
   const dock = prop(desk,'dock',[.49,.004,.02]);
@@ -242,7 +246,7 @@ export function buildMissionProps(scene: THREE.Scene, renderer: THREE.WebGLRende
   const deskFaces = attachDisplays(layout.desk, 1, deskMonitorMat, 'pc_desk');
   // Everything that rests on the desk (on its inlay) or on the meeting table, in settling order.
   // Placed heights were estimates; settleProps measures the real top.
-  const resting: THREE.Object3D[] = [deskLaptopGroup, dock, mobile, phone, book, pen,
+  const resting: THREE.Object3D[] = [keyboard, deskLaptopGroup, dock, mobile, phone, book, pen,
     hub, meetingHdmiLooseGroup, meetingLaptopGroup];
   function visualBounds(object: THREE.Object3D) {
     object.updateWorldMatrix(true, true);

@@ -8,6 +8,7 @@ import {
   MicOff,
   RotateCw,
   Send,
+  Settings,
   Smartphone,
   Volume2,
   X,
@@ -20,6 +21,7 @@ import { EvaluationReportView } from './components/EvaluationReportView';
 import { LearningJournal } from './components/LearningJournal';
 import { LEARN_CARDS, trackMemoryChange } from './logic/simulationEvents';
 import { SessionScope } from './logic/sessionScope';
+import { PauseMenu } from './components/PauseMenu';
 import { fallbackNpc, fallbackMeeting, deterministicEvaluation } from './logic/fallbacks';
 import { HandbookModal } from './components/HandbookModal';
 import { MeetingOverlay } from './components/MeetingOverlay';
@@ -103,7 +105,10 @@ export default function App() {
     createInitialMemory(initialQuery.role)
   );
   const memoryRef = useRef(memory);
+  const pausedRef = useRef(false);
+  const [paused, setPaused] = useState(false);
   const setMemory = useCallback((update: SimulationMemory | ((prev: SimulationMemory) => SimulationMemory)) => {
+    if (pausedRef.current) return;
     const prev = memoryRef.current;
     const next = trackMemoryChange(prev, typeof update === 'function' ? update(prev) : update);
     memoryRef.current = next;
@@ -191,9 +196,31 @@ export default function App() {
 
   const showToast = useCallback((msg: string) => {
     setToastNotice(msg);
-    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => setToastNotice(null), 3400);
-  }, []);
+    if (toastTimerRef.current) sessionScope.cancel(toastTimerRef.current);
+    toastTimerRef.current = sessionScope.later(() => setToastNotice(null), 3400);
+  }, [sessionScope]);
+
+  const pauseShift = useCallback(() => {
+    if (pausedRef.current) return;
+    pausedRef.current = true;
+    sessionScope.pause();
+    callScope.pause();
+    voiceEngine.setPaused(true);
+    setIsListening(false);
+    setInterimSpeech('');
+    setIsNpcThinking(false);
+    setActiveSpeaker(previous => previous ? { ...previous, isSpeaking: false } : null);
+    setDirectives(previous => Object.fromEntries(Object.entries(previous).map(([id, directive]) =>
+      [id, { ...directive, isSpeaking: false }])) as typeof previous);
+    setPaused(true);
+  }, [sessionScope, callScope]);
+  const resumeShift = useCallback(() => {
+    sessionScope.resume();
+    callScope.resume();
+    voiceEngine.setPaused(false);
+    pausedRef.current = false;
+    setPaused(false);
+  }, [sessionScope, callScope]);
 
   // True when the player stands within reach of a device (or the 3D scene is unavailable).
   const ensureInReach = useCallback(
@@ -228,7 +255,7 @@ export default function App() {
     () => getActiveObjective({ memory, hdmiStage, visitorAtDesk, laptopPlaced }),
     [memory, hdmiStage, visitorAtDesk, laptopPlaced]
   );
-  const controlsLocked = phase !== 'office' || pcOpen || phoneOpen || androidOpen || handbookOpen || notesPanelOpen || finalizeConfirmOpen;
+  const controlsLocked = paused || phase !== 'office' || pcOpen || phoneOpen || androidOpen || handbookOpen || notesPanelOpen || finalizeConfirmOpen;
   const isOnPhoneCall = activePhoneTarget !== null;
   const voiceOnlyCall = isOnPhoneCall && !typedCalls;
   const pendingLearnCardId = memory.learnCardIds.find(id => !memory.dismissedLearnCardIds.includes(id));
@@ -287,22 +314,24 @@ export default function App() {
     setPcActiveApp((prev) => (prev[pcId] === title ? prev : { ...prev, [pcId]: title }));
   }, []);
 
-  // Escape puts down whatever is in front of you (top-most first). The laptop has its own Close button.
+  // Escape closes the top device first, then pauses; menu buttons remain outside the inert game.
   useEffect(() => {
     if (phase !== 'office') return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || activePcId) return;
-      if (finalizeConfirmOpen) setFinalizeConfirmOpen(false);
+      if (e.key !== 'Escape' || e.repeat) return;
+      if (pausedRef.current) resumeShift();
+      else if (finalizeConfirmOpen) setFinalizeConfirmOpen(false);
+      else if (activePcId) { setActivePcId(null); if (cameraPreset !== 'meeting') setCameraPreset('desk'); }
       else if (handbookOpen) setHandbookOpen(false);
       else if (notesPanelOpen) setNotesPanelOpen(false);
       else if (androidOpen) setAndroidOpen(false);
       else if (phoneOpen) { setPhoneOpen(false); setCameraPreset('desk'); }
-      else return;
+      else pauseShift();
       e.preventDefault();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [phase, activePcId, finalizeConfirmOpen, handbookOpen, notesPanelOpen, androidOpen, phoneOpen]);
+  }, [phase, activePcId, cameraPreset, finalizeConfirmOpen, handbookOpen, notesPanelOpen, androidOpen, phoneOpen, pauseShift, resumeShift]);
 
   // Press V to toggle 1st / 3rd person view when walking in office
   useEffect(() => {
@@ -540,6 +569,7 @@ export default function App() {
       visitorWaitSeconds = 0,
       space?: ConversationSpace
     ) => {
+      if (pausedRef.current) return;
       if (channel === 'desk' && activePhoneRef.current) return;
       const sessionToken = sessionScope.token();
       const callToken = callScope.token();
@@ -622,6 +652,9 @@ export default function App() {
   // Start a new role session (Laptop starts on desk & OFF, user starts right in workspace)
   // Fresh session for a role. 'select' returns to the career chooser with the office behind it.
   const startRole = useCallback((role: RoleType, nextPhase: 'office' | 'select' = 'office') => {
+    pausedRef.current = false;
+    setPaused(false);
+    voiceEngine.setPaused(false);
     sessionScope.reset();
     callScope.reset();
     voiceEngine.stopSpeaking();
@@ -638,7 +671,7 @@ export default function App() {
     setInterimSpeech('');
     setTypedInput('');
     setMeetingSpeakerTurn('boss');
-    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = null;
     setDirectives(createInitialDirectives(role));
     setActiveSpeaker(null);
     setActivePhoneTarget(null);
@@ -655,6 +688,10 @@ export default function App() {
     setHdmiHeld(false);
     setLaptopPlaced(false);
     setSmartphoneHeld(false);
+    setTypedCalls(false);
+    hdmiHeldRef.current = false;
+    laptopPlacedRef.current = false;
+    worldRef.current = null;
     setCameraPreset('desk');
     setViewMode('first');
     setEvaluationReport(null);
@@ -667,16 +704,19 @@ export default function App() {
   useEffect(() => {
     if (phase !== 'office') return;
 
-    const interval = window.setInterval(() => {
+    let timer: number;
+    const tick = () => {
       setMemory((prev) => ({ ...prev, elapsedSeconds: prev.elapsedSeconds + 1 }));
-    }, 1000);
+      timer = sessionScope.later(tick, 1000);
+    };
+    timer = sessionScope.later(tick, 1000);
 
-    return () => window.clearInterval(interval);
-  }, [phase]);
+    return () => sessionScope.cancel(timer);
+  }, [phase, sessionKey, sessionScope, setMemory]);
 
   // Scheduled office events + dynamic visitor waiting/anger trigger + 20-min meeting call
   useEffect(() => {
-    if (phase !== 'office') return;
+    if (phase !== 'office' || pausedRef.current) return;
     const t = memory.elapsedSeconds;
     const fired = firedEventsRef.current;
 
@@ -794,6 +834,7 @@ export default function App() {
     memory.elapsedSeconds,
     memory.role,
     phase,
+    paused,
     cameraPreset,
     activePhoneTarget,
     isNpcThinking,
@@ -931,6 +972,7 @@ export default function App() {
   // Meeting Room live pitch Q&A
   const submitMeetingPitch = useCallback(
     async (spokenText: string) => {
+      if (pausedRef.current) return;
       const sessionToken = sessionScope.token();
       setErrorBanner(null);
       setIsNpcThinking(true);
@@ -1027,6 +1069,7 @@ export default function App() {
 
   // Toggle Web Speech API mic
   const handleToggleMic = useCallback(() => {
+    if (pausedRef.current) return;
     const sessionToken = sessionScope.token();
     const callToken = callScope.token();
     const stillCurrent = () => sessionScope.isCurrent(sessionToken) && callScope.isCurrent(callToken);
@@ -1329,17 +1372,20 @@ export default function App() {
   return (
     <div
       data-state={phase}
+      data-paused={paused}
       data-role={memory.role}
       data-view={viewMode}
       data-laptop={memory.laptopState}
       data-laptop-placed={laptopPlaced ? 'true' : 'false'}
       className="relative w-screen h-screen overflow-hidden bg-stone-200 select-none"
     >
+      <div inert={paused} className="contents">
       {/* 100% Full-Viewport 3D Office Canvas (Visible behind semi-transparent start screen too!) */}
       <OfficeViewport
         key={sessionKey}
         board={board}
         preview={phase === 'select'}
+        paused={paused}
         role={memory.role}
         cameraPreset={cameraPreset}
         viewMode={viewMode}
@@ -1369,6 +1415,10 @@ export default function App() {
       {/* Minimal Top-Right Controls ONLY: 1st/3rd View + End Day */}
       {phase === 'office' && (
         <header className="fixed top-4 right-4 z-30 flex items-center gap-2">
+          <button type="button" onClick={pauseShift} aria-label="Pause and settings" title="Pause (Esc)"
+            className="w-10 h-10 flex items-center justify-center rounded-lg bg-stone-900/85 border border-white/20 text-stone-100 shadow-lg hover:bg-stone-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300">
+            <Settings className="w-4 h-4" aria-hidden="true" />
+          </button>
           <button
             type="button"
             onClick={() => setViewMode((v) => (v === 'first' ? 'third' : 'first'))}
@@ -1532,6 +1582,7 @@ export default function App() {
       {/* Holdable Android Smartphone OS Overlay */}
       {phase === 'office' && androidOpen && !pcOpen && (
         <AndroidPhone
+          paused={paused}
           memory={memory}
           typedCalls={typedCalls}
           activeCallLabel={activePhoneTarget?.label || null}
@@ -1551,6 +1602,7 @@ export default function App() {
       {/* Realistic Physical Desk Phone Overlay (Pure Manual Input — NO Shortcut Buttons!) */}
       {phoneOpen && !pcOpen && cameraPreset !== 'meeting' && (
         <DeskPhoneHUD
+          paused={paused}
           typedCalls={typedCalls}
           dialedNumber={dialedNumber}
           onDialInput={(digit) => {
@@ -1853,6 +1905,9 @@ export default function App() {
           </div>
         </div>
       )}
+      </div>
+      {paused && <PauseMenu hasProgress={memory.elapsedSeconds > 0 || memory.dialogueLog.length > 0 || memory.actionLog.length > 0}
+        onResume={resumeShift} onRestart={() => startRole(memory.role)} onRoleSelection={() => startRole(memory.role, 'select')} />}
     </div>
   );
 }

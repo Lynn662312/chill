@@ -67,6 +67,22 @@ test('scale, origin, skeleton and animation problems each reject the model', () 
   assert.match(checkCharacterModel(unrigged, [], 'npc').problems.join(), /no skinned mesh/);
 });
 
+test('clip selection excludes seated idle, excited talk and carrying walks from ordinary locomotion', () => {
+  const { scene, animations } = humanoid({ clips: ['Idle_Sit', 'Talk_Excited', 'Walk_Carry_Laptop', 'Walk_Fast',
+    'Idle_Stand', 'Walk', 'Talk_Gesture', 'Carry_Laptop', 'Walk_Fast_Carry_Laptop'] });
+  const result = checkCharacterModel(scene, animations, 'player');
+  assert.equal(result.clips.idle.name, 'Idle_Stand');
+  assert.equal(result.clips.walk.name, 'Walk');
+  assert.equal(result.clips.fastWalk.name, 'Walk_Fast');
+  assert.equal(result.clips.talk.name, 'Talk_Gesture');
+  assert.equal(result.clips.walkCarry.name, 'Walk_Carry_Laptop');
+  assert.equal(result.clips.fastWalkCarry.name, 'Walk_Fast_Carry_Laptop');
+  const wrong = checkCharacterModel(scene, animations.filter(c => !['Idle_Stand', 'Walk'].includes(c.name)), 'npc');
+  assert.equal(wrong.ok, false);
+  assert.equal(wrong.clips.idle, undefined);
+  assert.equal(wrong.clips.walk, undefined);
+});
+
 const shadow = new THREE.Texture();
 const run = (rig, player, seconds, step = 1 / 30) => {
   let closest = Infinity;

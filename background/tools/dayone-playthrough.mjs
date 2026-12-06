@@ -1,15 +1,37 @@
 // Run against the integrated Express app (dev or production) with the background project's browser tooling.
 // Every action uses mouse and keyboard input. The player walks to each object (2.2 m reach); nothing teleports.
 import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+import path from 'node:path';
 import { launch, mockVoiceOutage } from './browser.mjs';
 import { selectConversationTarget } from '../../storyboard_mock/dayone-sim/src/logic/conversationRouting.ts';
 
 const baseUrl = process.env.SHIFT_URL || 'http://127.0.0.1:3000';
 const REACH = 2.2;
+async function reviewShot(page, label) {
+  if (!process.env.CAREERSIM_REVIEW_DIR) return;
+  await mkdir(process.env.CAREERSIM_REVIEW_DIR, { recursive: true });
+  await page.screenshot({ path: path.join(process.env.CAREERSIM_REVIEW_DIR, label + '.png') });
+}
+async function reviewBodyShot(page, label, name = 'player_avatar') {
+  if (!process.env.CAREERSIM_REVIEW_DIR) return;
+  const frame = await page.evaluate(name => {
+    const { scene, camera } = window.shiftFrame, root = scene.getObjectByName(name);
+    const p = root.position, yaw = root.rotation.y;
+    window.reviewCamera = camera.clone();
+    window.reviewCamera.position.set(p.x + Math.cos(yaw) * 2 + Math.sin(yaw) * 1.5, 1.3,
+      p.z - Math.sin(yaw) * 2 + Math.cos(yaw) * 1.5);
+    window.reviewCamera.lookAt(p.x, 0.85, p.z);
+    return window.avatarTrack.frames;
+  }, name);
+  await page.waitForFunction(frame => window.avatarTrack.frames > frame + 1, frame);
+  await reviewShot(page, label);
+  await page.evaluate(() => { delete window.reviewCamera; });
+}
 const shifts = [
   { role: 'sales', button: 'Become a Sales', office: 'BeliFlow Sales office', models: ['sales-shell','reception','product_samples','deal_bell'],
     cast: { must: ['boss', 'manager'], never: ['mock_sales'] },
-    lounge: [['s','z',1.8],['a','x',-9.55],['s','z',11.02]], route: [['s', 'z', 1.8], ['a', 'x', -7.38], ['w', 'z', -2.73], ['d', 'x', -6.35]],
+    lounge: [['s','z',1.8],['a','x',-9.55],['s','z',11.02]], route: [['s', 'z', 1.8], ['a', 'x', -7.9], ['w', 'z', -2.73], ['d', 'x', -6.35]],
     // Carrying, the laptop in front of you stops you about 0.5 m short of the table edge (no clipping).
     tableApproach: [['w','z',-6.2], ['a','x',-6.6]] },
   { role: 'analyst', button: 'Become a Product Analyst', office: 'BeliFlow Product Manager studio', models: ['studio-shell','monitor','hi3d-modern-office-building-3d-miniature-model-allparts-20261205-184735'],
@@ -32,7 +54,7 @@ function observeScene() {
     if (!renderer.isWebGLRenderer) return;
     const render = renderer.render;
     renderer.render = function (scene, camera) {
-      const result = render.call(this, scene, camera);
+      const result = render.call(this, scene, window.reviewCamera ?? camera);
       const avatar = scene.getObjectByName('player_avatar');
       if (avatar) {
         window.shiftFrame = { scene, camera };
@@ -68,9 +90,9 @@ const resetTrack = page => page.evaluate(() => {
 async function assertNoTeleport(page, where) {
   const t = await page.evaluate(() => window.avatarTrack);
   assert.ok(t.frames > 10, 'avatar was tracked');
-  // Walking speed is 3.1 m/s with a 0.18 s frame cap, so one frame never covers more than ~0.56 m.
-  assert.ok(t.maxStep < 0.6, `${where}: avatar jumped ${t.maxStep.toFixed(2)} m in one frame`);
-  // NPCs walk at most 1.85 m/s with a 0.08 s step, plus a final snap of under 0.08 m.
+  // Fast walking is 1.65 m/s with a shared 0.18 s frame cap, including collision-resolved braking.
+  assert.ok(t.maxStep < 0.34, `${where}: avatar jumped ${t.maxStep.toFixed(2)} m in one frame`);
+  // NPCs also accelerate and brake on their collision-safe path.
   const n = await page.evaluate(() => window.npcTrack);
   assert.ok(n.maxStep < 0.35, `${where}: ${n.who} jumped ${n.maxStep.toFixed(2)} m in one frame`);
 }
@@ -79,21 +101,40 @@ async function assertNoTeleport(page, where) {
 async function assertLaptopInHands(page, where) {
   // Software WebGL can drop to a frame or two per second, so wait for the frame that shows it, then let the arms settle.
   await page.waitForFunction(() => window.shiftFrame.scene.getObjectByName('carried_laptop').visible, null, { timeout: 15000 });
-  await page.waitForTimeout(1200);
+  await page.waitForFunction(() => {
+    const scene = window.shiftFrame.scene, laptop = scene.getObjectByName('carried_laptop');
+    const avatar = scene.getObjectByName('player_avatar'), yaw = avatar.rotation.y;
+    const ahead = (laptop.position.x - avatar.position.x) * Math.sin(yaw)
+      + (laptop.position.z - avatar.position.z) * Math.cos(yaw);
+    return ahead > 0.26 && laptop.position.y > 0.95;
+  }, null, { timeout: 15000 });
   const carry = await page.evaluate(() => {
     const { scene } = window.shiftFrame;
     const laptop = scene.getObjectByName('carried_laptop');
     const avatar = scene.getObjectByName('player_avatar');
     const yaw = avatar.rotation.y; // avatar faces +Z rotated by yaw
     const dx = laptop.position.x - avatar.position.x, dz = laptop.position.z - avatar.position.z;
+    const wristHeights = ['LeftHand', 'RightHand'].map(name => avatar.getObjectByName(name).getWorldPosition(laptop.position.clone()).y);
+    let underside = Infinity;
+    laptop.traverse(mesh => {
+      if (!mesh.isMesh) return;
+      mesh.geometry.computeBoundingBox();
+      const bounds = mesh.geometry.boundingBox;
+      for (const x of [bounds.min.x, bounds.max.x]) for (const y of [bounds.min.y, bounds.max.y]) for (const z of [bounds.min.z, bounds.max.z]) {
+        underside = Math.min(underside, laptop.position.clone().set(x, y, z).applyMatrix4(mesh.matrixWorld).y);
+      }
+    });
     const copies = []; scene.traverse(o => { if (o.name === 'carried_laptop') copies.push(o.visible); });
     return { copies, data: JSON.stringify(document.querySelector('[data-state]')?.dataset), visible: laptop.visible, ahead: dx * Math.sin(yaw) + dz * Math.cos(yaw),
-      side: dx * Math.cos(yaw) - dz * Math.sin(yaw), y: laptop.position.y };
+      side: dx * Math.cos(yaw) - dz * Math.sin(yaw), y: laptop.position.y,
+      wristGap: underside - (wristHeights[0] + wristHeights[1]) / 2 };
   });
   assert.ok(carry.visible, `${where}: carried laptop is shown ${JSON.stringify(carry)}`);
   assert.ok(carry.ahead > 0.12 && carry.ahead < 0.45, `${where}: laptop ${carry.ahead.toFixed(2)} m in front of the body`);
   assert.ok(Math.abs(carry.side) < 0.05, `${where}: laptop centred between both hands (${carry.side.toFixed(2)} m off)`);
   assert.ok(carry.y > 0.95 && carry.y < 1.3, `${where}: laptop at forearm height (${carry.y.toFixed(2)} m)`);
+  assert.ok(carry.wristGap >= -0.01 && carry.wristGap <= 0.025,
+    `${where}: laptop underside rests within 2.5 cm of the wrists (${carry.wristGap.toFixed(3)} m)`);
 }
 
 // First person: your own forearms hold the laptop in the lower middle of the view (a second render
@@ -307,7 +348,7 @@ async function walkUpTo(page, target, stopAt = 1.7, label) {
   let stuck = 0, last = Infinity, sidestep = 0, closest = Infinity;
   for (let i = 0; i < 160; i++) {
     const step = await page.evaluate(({ target, label }) => {
-      const { scene } = window.shiftFrame;
+      const { scene, camera } = window.shiftFrame;
       const avatar = scene.getObjectByName('player_avatar');
       let world = null, best = Infinity;
       scene.traverseVisible(object => {
@@ -317,7 +358,9 @@ async function walkUpTo(page, target, stopAt = 1.7, label) {
         if (d < best) { best = d; world = w; }
       });
       const dx = world.x - avatar.position.x, dz = world.z - avatar.position.z;
-      const yaw = avatar.rotation.y - Math.PI;
+      // Movement keys are relative to the view; the avatar now turns into its travel direction.
+      const direction = camera.getWorldDirection(avatar.position.clone());
+      const yaw = Math.atan2(-direction.x, -direction.z);
       const forward = dx * -Math.sin(yaw) + dz * -Math.cos(yaw);
       const right = dx * Math.cos(yaw) + dz * -Math.sin(yaw);
       return { distance: Math.hypot(dx, dz), forward, right };
@@ -363,19 +406,19 @@ async function verifyBossVisit(browser) {
     await page.addInitScript(observeScene);
     // Advance the shift clock only. Character movement still uses actual rendered frames.
     await page.addInitScript(() => {
-      const interval = window.setInterval.bind(window), clear = window.clearInterval.bind(window);
+      const timeout = window.setTimeout.bind(window), clear = window.clearTimeout.bind(window);
       const ticks = new Map();
       let id = -1;
-      window.setInterval = (fn, ms, ...args) => {
-        if (ms !== 1000 || typeof fn !== 'function') return interval(fn, ms, ...args);
+      window.setTimeout = (fn, ms, ...args) => {
+        if (ms !== 1000 || typeof fn !== 'function') return timeout(fn, ms, ...args);
         ticks.set(--id, () => fn(...args));
         return id;
       };
-      window.clearInterval = handle => { if (!ticks.delete(handle)) clear(handle); };
+      window.clearTimeout = handle => { if (!ticks.delete(handle)) clear(handle); };
       window.visitSeconds = 0;
       window.advanceVisitClock = seconds => {
         window.visitSeconds += seconds;
-        for (let i = 0; i < seconds; i++) for (const tick of ticks.values()) tick();
+        for (let i = 0; i < seconds; i++) for (const [handle, tick] of [...ticks]) { ticks.delete(handle); tick(); }
       };
     });
     await page.goto(baseUrl);
@@ -456,7 +499,9 @@ try {
     await page.waitForTimeout(1500);
     await resetTrack(page);
 
-    // Role roster: fake procedural characters only, and never a second Sales Alex in Sales mode.
+    // Role roster: the approved authored characters, and never a second Sales Alex in Sales mode.
+    await reviewShot(page, shift.role + '-desk-first');
+    await reviewBodyShot(page, shift.role + '-seated', 'character_boss');
     const cast = await rosterOf(page);
     for (const id of shift.cast.must) assert.ok(cast.includes(id), `${shift.role}: ${id} missing from ${cast}`);
     for (const id of shift.cast.never) assert.ok(!cast.includes(id), `${shift.role}: ${id} must not appear`);
@@ -492,9 +537,34 @@ try {
     assert.equal(await objective(page), 'take_hdmi');
     await assertLaptopInHands(page, shift.role + ' at the desk');
     await assertFirstPersonCarry(page, shift.role + ' at the desk');
+    await reviewShot(page, shift.role + '-carry-first');
 
     // Walk (third person) into the glass meeting room. The camera keeps following the player.
     await setView(page, 'third');
+    // Pause mid-stride: pose, world position and held input must remain frozen, then resume without a jump.
+    await page.keyboard.down('s');
+    await page.waitForTimeout(500);
+    await reviewBodyShot(page, shift.role + '-walking-carry');
+    await page.getByRole('button', { name: 'Pause and settings' }).click();
+    await page.keyboard.up('s');
+    const frozenPose = await page.evaluate(() => {
+      const player = window.shiftFrame.scene.getObjectByName('player_avatar');
+      const head = player.getObjectByName('Head');
+      return { position: player.position.toArray(), head: head?.matrixWorld.elements.slice() };
+    });
+    await reviewShot(page, shift.role + '-paused-carry');
+    await page.waitForTimeout(1200);
+    assert.deepEqual(await page.evaluate(() => {
+      const player = window.shiftFrame.scene.getObjectByName('player_avatar');
+      return { position: player.position.toArray(), head: player.getObjectByName('Head')?.matrixWorld.elements.slice() };
+    }), frozenPose, 'pause freezes the animated body as well as its navigation position');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(700);
+    const resumedPosition = await page.evaluate(() => window.shiftFrame.scene.getObjectByName('player_avatar').position.toArray());
+    assert.ok(Math.hypot(resumedPosition[0] - frozenPose.position[0], resumedPosition[2] - frozenPose.position[2]) < 0.01,
+      'resume cannot retain a held movement key or catch up paused frames');
+    await reviewShot(page, shift.role + '-carry-third');
+    await reviewBodyShot(page, shift.role + '-hands-contact');
     await walkRoute(page, shift.route);
     await faceNorth(page);
     const cableInstruction = page.getByText('Pick up the HDMI cable on the meeting table.');
@@ -580,6 +650,7 @@ try {
     const evaluation = await (await reportPromise).json();
     assert.equal(evaluation.overallScore, 0, JSON.stringify(evaluation).slice(0, 300));
     for (const name of ['Play again', 'Back to role selection']) await page.getByRole('button', { name, exact: true }).waitFor();
+    await reviewShot(page, shift.role + '-report');
     await page.getByRole('button', { name: /^Try another role/ }).click();
     await page.waitForFunction(role => {
       const office = document.querySelector('[data-state="office"]');

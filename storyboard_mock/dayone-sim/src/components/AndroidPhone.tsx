@@ -27,6 +27,7 @@ import { MEETING_DEADLINE_SECONDS } from '../logic/simulationRules';
 import type { SimulationMemory } from '../types/simulation';
 
 interface AndroidPhoneProps {
+  paused?: boolean;
   memory: SimulationMemory;
   activeCallLabel: string | null;
   typedCalls?: boolean;
@@ -71,6 +72,7 @@ const DIAL_KEYS = [
 ];
 
 export function AndroidPhone({
+  paused = false,
   memory,
   activeCallLabel,
   typedCalls = false,
@@ -114,10 +116,10 @@ export function AndroidPhone({
   const [chromeTab, setChromeTab] = useState<'portal' | 'weather' | 'tips'>('portal');
 
   useEffect(() => {
-    if (!swRunning) return;
+    if (!swRunning || paused) return;
     const id = window.setInterval(() => setSwTenths((t) => t + 1), 100);
     return () => window.clearInterval(id);
-  }, [swRunning]);
+  }, [swRunning, paused]);
 
   const remainingMeetingSec = Math.max(0, MEETING_DEADLINE_SECONDS - memory.elapsedSeconds);
   const meetingMM = String(Math.floor(remainingMeetingSec / 60)).padStart(2, '0');

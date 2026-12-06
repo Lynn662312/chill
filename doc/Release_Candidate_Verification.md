@@ -1,96 +1,75 @@
-# CareerSim release candidate verification
+﻿# CareerSim final hackathon release verification
 
-6 December 2026, Malaysia time. Tested the working tree of `3d-game` at merge `6956c11`. The remote AI-character tip was `cf28a1a`, already the second parent of that merge.
+6 December 2026, Malaysia time. Branch: `backup/deploy-rc`, based on `8515474`. This report is included in the release commit; `git log -1` identifies it. No merge, push or deployment was performed. Claude's demo-video work was excluded.
 
-**Release sign-off is pending live ElevenLabs verification.** The owner confirmed that a rotated key is unavailable. The production server selected browser speech. All voice requests in automated game tests used a synthetic transport. Live text-provider tests sent synthetic game turns only.
+## Movement and physical scene
 
-## Text providers and grading
+The baseline was reproduced and inspected in rendered views. Movement ran at 3.1 m/s while the short authored walk cycle played at its original rate. Movement and animation also used different frame-delta caps, amplifying sliding on slow WebGL frames. Third-person strafing kept the body facing the camera heading. Exact idle selection was already correct for the supplied GLBs; an unsafe broad-name fallback was removed rather than blamed for the observed motion.
 
-| Server selection | NPC reply | Meeting question | Evaluation |
-| --- | ---: | ---: | ---: |
-| OpenAI · `gpt-5.4-mini` | 3,234 ms | 1,006 ms | 1,243 ms |
-| Gemini · `gemini-3.5-flash-lite` | 967 ms | 644 ms | 811 ms |
+All six approved rigs remain. Embedded animations, humanoid bones, bind pose, scale and forward orientation were inspected. Explicit clip selection is:
 
-Both health checks reported the selected provider and an available key. Each of the six generated responses returned HTTP 200 and `fallback=false`. Timings are individual requests. The NPC request reached the in-office Analyst bakery visitor. Each meeting returned a structured panel question. Each evaluation matched the engine's total and component scores and produced two sentences each for strengths, improvements and career fit.
-
-OpenAI is the configured provider for this checkout. The Gemini smoke selects Gemini for its own server process. Earlier diagnostics identified outbound HTTPS denial (`EACCES`) and a smoke test that could inherit the active OpenAI selection. The verified Gemini path uses the official SDK, a configured model, structured JSON and a 12-second upstream deadline inside the 18-second game deadline. On a provider outage the game returns a scripted line or deterministic report with an explicit fallback flag.
-
-The grading input includes role tasks, work products, displayed slides, notes, meeting progress and the complete student-facing transcript. The regression test passes 23 dialogue entries and checks the oldest entry, a private aside, unrelated role history and reflection. Only eligible student-facing turns reach the grader. The engine supplies the /100 score, component scores and activity ceiling. An idle shift returns 0/100 before any provider call. Retry and role switching clear the prior work, history, timers and pending audio.
-
-## Character, speech and interaction contracts
-
-| Source on `origin/feat/ai-characters` | Release use |
+| State | Clip |
 | --- | --- |
-| `ai/characters/glb/<id>.glb` | Six authored GLBs, hydrated and matched to the size and SHA-256 in each Git LFS pointer. The existing renderer loads them at `/characters/<id>.glb`. |
-| `ai/objects/<id>/model.vrm` | Six binary VRM humanoids copied byte-for-byte to `/characters/<id>.vrm`. |
-| `ai/objects/<id>/animations/*.vrma` | Checked all 126 binary source animations. Every actor GLB embeds the 21 authored clips. The renderer reads the embedded tracks. |
-| `ai/brain/ttsBridge.ts`, `ai/inob/skeleton-tools/packages/inob-tools/src/tts/clip-cache.ts`, `ai/voices.json` | Existing integrated bridge, clip cache and 15 voice profiles. Office, phone and meeting playback use the same-origin `GET /api/speech/:audioId` route. |
+| Standing | `Idle_Stand` |
+| Walking / fast walking | `Walk` / `Walk_Fast` |
+| Talking | `Talk_Gesture` |
+| Sitting | `Idle_Sit` |
+| Holding laptop | `Carry_Laptop` |
+| Walking / fast walking with laptop | `Walk_Carry_Laptop` / `Walk_Fast_Carry_Laptop` |
 
-The six asset IDs are `boss`, `manager`, `sales`, `product-analyst`, `customer-bakery` and `customer-cafe`. The geometry check now measures the skinned body in world space with the original scale and foot-origin tolerances. The earlier rejection used raw vertex bounds. Chrome confirmed attached, visible skinned meshes on the intended rigs in both offices. Sales starts with the boss and manager visible. Its visitors keep their scheduled arrivals. The Analyst shift begins with both follow-up visitors and Sales Alex.
+No seated idle or excited talking fallback substitutes for standing or ordinary conversation. Gait rate follows actual collision-resolved travel and measured foot excursion. Normal walking is 1.05 m/s; Shift selects 1.65 m/s. Starts, stops and rotations are damped; walking clips retain cycle phase when switching and cross-fade over 0.25 seconds. NPCs slow through turns and brake at destinations. Movement and animation share one bounded delta.
 
-Physical devices accept distances up to and including 2.2 m. Speech requires a 3D distance strictly below 15 m and selects the nearest eligible listener along a clear head-height segment. API tests cover exact range, hidden and inactive actors, walls, glass, closed doors, open doorways and private phone context. The Sales funnel has 28 unanswered numbers, 19 two-step rejectors and three buyers.
+The authored seated hip translation is compensated to align hips with the measured chair cushion. Laptop clearance checks both edges and sides, including intermediate turn angles. Hand and first-person prop offsets bring the underside into contact. A new playthrough assertion measures underside-to-wrist clearance. Collisions, role rosters and walkable routes remain enabled.
 
-The standalone branch router expects session and utterance identifiers, supports multiple listeners and uses different response fields, role rosters and lead indices. CareerSim continues to use `GET /api/health`, `POST /api/npc/respond`, `POST /api/meeting/question` and `POST /api/evaluate`. `AI_BACKEND_URL` is reserved. A production regression check confirms that `GET /api/ai/health` returns the game's JSON 404.
+The prepared keyboard is mounted at the workstation facing the player, about 44 cm wide and 3.5 cm high. Its bottom rests 1 mm above the desk inlay. The office design and existing furniture heights remain. Devices retain the inclusive 2.2 m reach limit. Speech selects the nearest eligible NPC strictly below 15 m in 3D, with walls and closed doors blocking speech.
 
-## Build and voice verification
+## Pause and reset
 
-The production build validated 52 binary models. It compared every public character model and the shared keyboard with their sources and scanned all 62 output files for configured private values, recognizable provider credentials and environment files. The independent HTTP smoke served the game, its health result, all 12 character binaries and `/models/interiors/keyboard.glb`. A missing character model returned 404. The isolated server released its port.
+The compact labelled gear sits with the existing top-right controls. The dialog offers Resume, Restart this role and Return to role selection, traps keyboard focus, shows focus outlines and confirms loss of progress. Gameplay behind it is inert. Esc closes an existing device/modal first; otherwise it pauses, or resumes an open menu.
 
-Mocked speech passed for office, phone and meeting voices, valid MP3 responses, caption retention during upstream failure, browser speech fallback and cancellation across screen or role changes. A live test is available for all three channels. After rotation, save the replacement key and `ELEVENLABS_KEY_ROTATED=true` together in the game server's ignored `.env`, then run `npm.cmd run test:tts-live`. That check requires all three genuine MP3 responses and captions.
+Pause preserves timer remainders and freezes the clock, deadlines, arrivals, reminders, NPC animation/locomotion, player input and phone counters. The render loop samples paused wall time without advancing the simulation. Held keys are cleared. Microphone capture, speech and queued audio stop. Request generations reject late replies even if a transport ignores abort; cancelled replies are not replayed.
 
-## Server setup
+Restart and role selection invalidate pending work, remount the scene and reset tasks, score, conversations, NPC directives, objectives, calls, notes, devices, laptop/HDMI state and typing preference. Role selection returns to the existing first page.
 
-From the repository root in PowerShell, create the project environment file only on first use.
+## Automated results
 
-```powershell
-cd storyboard_mock/dayone-sim
-if (!(Test-Path -LiteralPath .env)) { Copy-Item -LiteralPath .env.example -Destination .env }
-notepad .env
-```
+Commands run from `storyboard_mock/dayone-sim`. Browser suites own isolated production servers on ephemeral loopback ports and close them on exit. They use controlled AI/speech transports; this is not fresh live-provider verification.
 
-For OpenAI, set `AI_PROVIDER=openai`, `OPENAI_MODEL=gpt-5.4-mini` and the server-side `OPENAI_API_KEY`. For Gemini, set `AI_PROVIDER=gemini`, `GEMINI_MODEL=gemini-3.5-flash-lite` and `GEMINI_API_KEY`. Google lists free-tier text input and output for this model. Create the key for your project in Google AI Studio. [AI Studio keys](https://aistudio.google.com/api-keys) · [Google model pricing](https://aistudio.google.com/docs/pricing#gemini-3.5-flash-lite)
-
-Restart the server after changing configuration. For production, run `npm.cmd run build` and `npm.cmd start` with Node.js 24 and the repository layout in place. For development, run one instance of `npm.cmd run dev`. The default port is 3000. The server resolves `.env` relative to its project directory. Browser clients only use the game API.
-
-## Test results
-
-| Command or suite | Result |
+| Exact command | Final result |
 | --- | --- |
-| Integrated `npm.cmd test` | 63 of 63 passed, including API, provider switching and failures, scoring, privacy, routing, funnel, assets, audio and server lifecycle. |
-| `npm.cmd run lint` and `npm.cmd run build` | Both exited 0. The 62-file output matched the build used for the browser runs byte-for-byte. |
-| `npm.cmd run test:openai-live` and `npm.cmd run test:gemini-live` | Both exited 0. Health, dialogue, meeting and evaluation passed for each provider. |
-| `npm.cmd run test:browser-state` | Both roles passed, including typed calls, role work, reflection export, report, replay and clean role switching. |
-| `npm.cmd run test:playthrough` | Both 3D shifts passed with the authored models, laptop carry, HDMI and spatial speech. Richard walked to the player, returned to his office and gave the meeting reminder. |
-| `npm.cmd run test:scene` | Both offices passed 55 collision-safe routes each. Across 411 Sales and 245 Analyst frames, the audit recorded zero characters walking into furniture or crowding the player. |
-| Background office and Sales | 31 of 31 unit tests, 18 of 18 office browser checks and 15 of 15 Sales playthrough checks passed. |
-| Background Product Manager | Five of five unit tests and six of six Playwright tests passed. The archived mission engine passed four of four tests. |
-| Live ElevenLabs | Awaiting a newly rotated credential. Office, phone, meeting, browser fallback and cancellation passed with a mocked transport. |
+| `npm.cmd test` | PASS: 66/66, including paused deadlines, timer remainders, late aborted replies, reset isolation, clip selection, API/providers, scoring, routing, assets and audio fallback. |
+| `npm.cmd run lint` | PASS: TypeScript exited 0. |
+| `npm.cmd run build` | PASS: 52 binary models, six GLBs and six VRMs verified; 62 output files scanned for credential exposure. Keyboard packaged. |
+| `npm.cmd run test:browser-state` | Final rerun pending. Earlier run passed both role flows and pause cases. |
+| `npm.cmd run test:scene` | Final rerun pending. Earlier run passed 55 routes per office with zero sampled furniture intersections or player crowding. |
+| `npm.cmd run test:playthrough` | Final rerun pending after contact and turn-clearance adjustment. Previous run passed both shifts and Richard's visit/return/reminder. |
 
-The integrated browser commands own a production HTTP server on an ephemeral loopback port and close it after each run. An occupied development port now produces a clear `EADDRINUSE` and exits 1. A separate development smoke served the Vite client on the HTTP port, verified that port 24678 was free and confirmed the HTTP port closed on exit.
+Pause regressions exercise a 21-minute paused interval in both roles, active call/microphone, focus trapping, Esc priority, confirmation/cancellation, restart, role selection and late replies. Unit tests pause immediately before a deadline and verify no paused time is charged. The 3D playthrough freezes the head matrix and player position mid-stride, then checks no resume jump or retained key. No collisions or assertions were disabled. The Sales path uses the wider aisle required by full laptop clearance.
 
-After the suites exited, the Windows listener check found ports 3000, 24678, 5175 and 5180 free and found no CareerSim game or Vite test server listening on another port. Cleanup included the workspace development servers on 3000 and 5180. The port-3000 server had no connected clients when stopped.
+## Visual review
+
+Rendered Sales and Analyst first- and third-person views were inspected separately from automated assertions: workstation keyboard, seated boss/cushion alignment, carrying, first-person forearms and pause while moving. Side views exposed a wrist/laptop gap, corrected before the final run. Optional captures in `CAREERSIM_REVIEW_DIR` are local review artifacts, not demo-video inputs.
+
+Walking is evaluated from sampled rendered motion and pose changes, not inferred from route success. These checks support the improvements but do not establish visual perfection. Final motion, presentation and report samples are being reviewed with the final playthrough.
+
+## Existing Render settings
+
+Read-only inspection found `careersim-backup` (`srv-dcab8068bjmc739h99og`), a Node web service in Singapore, repository `https://github.com/Lynn662312/chill`, branch `backup/deploy-rc`, empty root directory and auto-deploy off.
+
+| Setting | Existing value |
+| --- | --- |
+| Build | `cd storyboard_mock/dayone-sim && npm ci && npm run build` |
+| Start | `cd storyboard_mock/dayone-sim && npm start -- --production` |
+| Runtime | Node.js 24; uses `PORT` and binds `0.0.0.0` |
+| Address | `https://careersim-backup.onrender.com` |
+
+Requested address: **`caresim.onrender.com`**. Rename was not completed: connected Render tools lack service rename and browser control was unavailable. [Service settings](https://dashboard.render.com/web/srv-dcab8068bjmc739h99og) remain unchanged. No deploy was triggered. Existing text-AI configuration was preserved; no secret values were read out, overwritten or committed.
 
 ## Remaining limitations
 
-- Cloud voice still needs one live MP3 and caption in each of the three channels. Browser speech and captions are available now.
-- The scene uses the authored full-body GLBs with its existing first-person laptop and forearms. The supplied floors have open doorways. Closed-door speech was exercised through the API and geometry fixtures.
-- The branch designates the agency, furniture buyer and rejectors as phone contacts. Its phone proxy meshes have no humanoid rig. Players can reach these offscreen contacts by speech or through the typed-call accessibility setting.
-- The standalone keyboard passed packaging and HTTP delivery. Its final placement at the workstation belongs to the shared scene work.
-- Vite reports a 1.17 MB minified main JavaScript chunk (323 kB gzip). Verification used the local production server. External hosting and public rollout remain pending.
-
-## Files changed for this verification
-
-Paths in this table are relative to `storyboard_mock/dayone-sim/`.
-
-| Area | Files |
-| --- | --- |
-| Local configuration and server | `.env.example`, `config.ts`, `api.ts`, `server.ts`, `package.json`, `README.md` |
-| Asset loading and packaging | `vite.config.ts`, `scripts/verify-build.mjs`, `src/scene/characterModels.ts`, `src/scene/characterBuilder.ts`, `src/scene/OfficeViewport.tsx` |
-| Automated verification | `tests/character-scene.test.mjs`, `tests/release-assets.test.mjs`, `tests/run-browser-suite.mjs`, `tests/scene-audit.mjs`, `tests/server-lifecycle.test.mjs`, `tests/speech.test.mjs`, `tests/speech-live.mjs` |
-| Live provider smoke | `tests/gemini-live.mjs` renamed and generalized as `tests/provider-live.mjs`. Both named npm commands are available. |
-| Character binaries | `public/characters/boss.glb`, `public/characters/boss.vrm`, `public/characters/manager.glb`, `public/characters/manager.vrm`, `public/characters/sales.glb`, `public/characters/sales.vrm` |
-| Character binaries | `public/characters/product-analyst.glb`, `public/characters/product-analyst.vrm`, `public/characters/customer-bakery.glb`, `public/characters/customer-bakery.vrm`, `public/characters/customer-cafe.glb`, `public/characters/customer-cafe.vrm` |
-
-Repository-relative changes also include `background/tools/smoke-test.mjs` and `background/tools/sales-playthrough.mjs` for fixture URLs with query strings, and `doc/Backend_Integration_Handoff.md`, `doc/Backend_Verification_Report.md` and this report, `doc/Release_Candidate_Verification.md`.
-
-Concurrent workspace changes observed during testing belong to the shared keyboard and workstation work in `background/public/models/interiors/manifest.json`, `background/public/models/interiors/player-workstation.glb`, `background/public/models/interiors/keyboard.glb`, `background/tools/prepare-interiors.mjs` and `background/tools/prepare-keyboard.mjs`. The shared workspace also contained `doc/ATOX_Project_PPT_Submission_Content.md` and a temporary `background/tools/_gpu-probe.mjs`. The build used the shared model inputs as found.
+- Render rename remains blocked by available management capabilities. Public deployment is outside this task.
+- Local Chromium software WebGL can run at only a few frames per second. Check motion on the actual hackathon presentation machine at its normal graphics performance.
+- Approved clips use in-place gaits without foot-plant IK. Small residual foot/contact sliding and simplified first-person forearms remain; this is not motion-capture-quality animation.
+- ElevenLabs is excluded from this release. Captions and browser-speech fallback remain covered; no live ElevenLabs check or credential change was attempted.
+- Existing text-AI adapters/fallbacks passed regression tests. Live Render AI was not retested; previous provider timings are not claimed as current results.
+- Vite retains a large main-chunk warning: about 1.18 MB minified / 325 kB gzip. No late architecture or bundle rewrite was added.

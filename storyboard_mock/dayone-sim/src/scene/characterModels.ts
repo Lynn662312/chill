@@ -44,17 +44,12 @@ const BONE_NAMES: Record<string, string[]> = {
 };
 export const REQUIRED_BONES = Object.keys(BONE_NAMES);
 
-export type ClipName = 'idle' | 'walk' | 'carry' | 'walkCarry' | 'sit' | 'talk';
-const AUTHORED_CLIPS: Record<ClipName, string> = {
-  idle: 'Idle_Stand', walk: 'Walk', carry: 'Carry_Laptop', walkCarry: 'Walk_Carry_Laptop', sit: 'Idle_Sit', talk: 'Talk_Gesture',
-};
-const CLIP_PATTERNS: Record<ClipName, RegExp> = {
-  idle: /idle|stand/i,
-  walk: /walk/i,
-  carry: /carry|hold/i,
-  walkCarry: /walk.*carry|carry.*walk/i,
-  sit: /sit/i,
-  talk: /talk|speak/i,
+export type ClipName = 'idle' | 'walk' | 'fastWalk' | 'carry' | 'walkCarry' | 'fastWalkCarry' | 'sit' | 'talk';
+// Exact approved names: a substring fallback can select Idle_Sit or Talk_Excited.
+export const AUTHORED_CLIPS: Record<ClipName, string[]> = {
+  idle: ['Idle_Stand', 'Idle', 'Standing Idle'], walk: ['Walk', 'Walking'], fastWalk: ['Walk_Fast'],
+  carry: ['Carry_Laptop', 'Carry'], walkCarry: ['Walk_Carry_Laptop'], fastWalkCarry: ['Walk_Fast_Carry_Laptop'],
+  sit: ['Idle_Sit'], talk: ['Talk_Gesture'],
 };
 // The player must be able to walk and carry the laptop. NPCs must stand and walk; sitting is used when present.
 export const REQUIRED_CLIPS: Record<ModelUsage, ClipName[]> = {
@@ -127,9 +122,8 @@ export function checkCharacterModel(scene: THREE.Object3D, animations: THREE.Ani
   if (missingBones.length) problems.push('missing bones: ' + missingBones.join(', '));
 
   const clips: ModelCheck['clips'] = {};
-  for (const [name, pattern] of Object.entries(CLIP_PATTERNS) as [ClipName, RegExp][]) {
-    const clip = animations.find(candidate => candidate.name === AUTHORED_CLIPS[name] && candidate.duration > 0)
-      ?? animations.find(candidate => pattern.test(candidate.name) && candidate.duration > 0);
+  for (const [name, choices] of Object.entries(AUTHORED_CLIPS) as [ClipName, string[]][]) {
+    const clip = choices.map(choice => animations.find(candidate => candidate.name === choice && candidate.duration > 0)).find(Boolean);
     if (clip) clips[name] = clip;
   }
   const missingClips = REQUIRED_CLIPS[usage].filter(name => !clips[name]);
@@ -146,6 +140,8 @@ export interface CharacterModelInstance {
   actions: Partial<Record<ClipName, THREE.AnimationAction>>;
   current: ClipName | null;
   bones: ModelCheck['bones'];
+  gaitSpeeds: Partial<Record<ClipName, number>>;
+  seatOffset: THREE.Vector3;
 }
 
 export type CharacterModelResult =
@@ -196,7 +192,34 @@ export class CharacterModels {
     for (const [name, clip] of Object.entries(check.clips) as [ClipName, THREE.AnimationClip][]) {
       actions[name] = mixer.clipAction(clip);
     }
-    return { ok: true, instance: { id, root, mixer, actions, current: null, bones: check.bones } };
+    const gaitSpeeds: CharacterModelInstance['gaitSpeeds'] = {};
+    const foot = root.getObjectByName('LeftFoot');
+    const position = new THREE.Vector3();
+    for (const name of ['walk', 'fastWalk', 'walkCarry', 'fastWalkCarry'] as ClipName[]) {
+      const action = actions[name];
+      if (!action || !foot) continue;
+      mixer.stopAllAction();
+      action.reset().play();
+      let min = Infinity, max = -Infinity;
+      for (let i = 0; i < 48; i++) {
+        mixer.setTime(action.getClip().duration * i / 48);
+        root.updateMatrixWorld(true);
+        root.worldToLocal(foot.getWorldPosition(position));
+        min = Math.min(min, position.z); max = Math.max(max, position.z);
+      }
+      // Two planted strides per cycle; in-place clips contain no forward root translation.
+      gaitSpeeds[name] = Math.max(0.3, 2 * (max - min) / action.getClip().duration);
+    }
+    const seatOffset = new THREE.Vector3();
+    if (actions.sit) {
+      mixer.stopAllAction(); actions.sit.reset().play(); mixer.setTime(0);
+      root.updateMatrixWorld(true);
+      root.worldToLocal(check.bones.hips!.getWorldPosition(position));
+      // The authored sit moves the hips backwards. Centre them on the actual cushion.
+      seatOffset.set(-position.x, 0, -position.z);
+    }
+    mixer.stopAllAction();
+    return { ok: true, instance: { id, root, mixer, actions, current: null, bones: check.bones, gaitSpeeds, seatOffset } };
   }
 
   dispose() {
@@ -212,7 +235,21 @@ export function playClip(model: CharacterModelInstance, wanted: ClipName) {
   const next = model.actions[name];
   if (!next) return;
   const previous = model.current ? model.actions[model.current] : null;
-  next.reset().setEffectiveWeight(1).play();
+  const phase = previous && /walk/i.test(model.current!) && /walk/i.test(name)
+    ? previous.time / previous.getClip().duration : 0;
+  next.reset().setEffectiveWeight(1).setEffectiveTimeScale(1).play();
+  next.time = phase * next.getClip().duration;
   if (previous) previous.crossFadeTo(next, 0.25, false);
   model.current = name;
+}
+
+/** Keep the planted stride proportional to actual collision-resolved travel, including braking. */
+export function animateLocomotion(model: CharacterModelInstance, speed: number, dt: number, carrying = false) {
+  const fast = speed > 1.3;
+  const clip: ClipName = speed < 0.025 ? (carrying ? 'carry' : 'idle')
+    : carrying ? (fast && model.actions.fastWalkCarry ? 'fastWalkCarry' : 'walkCarry')
+      : fast && model.actions.fastWalk ? 'fastWalk' : 'walk';
+  playClip(model, clip);
+  if (speed >= 0.025) model.actions[clip]?.setEffectiveTimeScale(speed / (model.gaitSpeeds[clip] ?? 1.1));
+  model.mixer.update(dt);
 }
