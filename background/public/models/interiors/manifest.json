@@ -1,0 +1,640 @@
+{
+  "armchair.glb": {
+    "source": "background/tools/blender/office_props.py",
+    "bytes": 49860,
+    "triangles": 1612,
+    "dimensionsMeters": [
+      0.92,
+      0.979,
+      0.86
+    ],
+    "surfaces": [
+      "fabric",
+      "matte"
+    ],
+    "textures": [
+      [
+        128,
+        128
+      ],
+      [
+        128,
+        128
+      ]
+    ],
+    "movingParts": []
+  },
+  "cabinet.glb": {
+    "source": "background/tools/blender/office_props.py",
+    "bytes": 58324,
+    "triangles": 972,
+    "dimensionsMeters": [
+      1.585,
+      1.098,
+      0.591
+    ],
+    "surfaces": [
+      "metal",
+      "matte",
+      "wood"
+    ],
+    "textures": [
+      [
+        128,
+        128
+      ],
+      [
+        128,
+        128
+      ]
+    ],
+    "movingParts": []
+  },
+  "coffee-table.glb": {
+    "source": "background/tools/blender/office_props.py",
+    "bytes": 56476,
+    "triangles": 472,
+    "dimensionsMeters": [
+      1.36,
+      0.459,
+      0.68
+    ],
+    "surfaces": [
+      "wood",
+      "metal",
+      "matte"
+    ],
+    "textures": [
+      [
+        128,
+        128
+      ],
+      [
+        128,
+        128
+      ]
+    ],
+    "movingParts": []
+  },
+  "desk-inlay.glb": {
+    "source": "background/tools/blender/office_props.py",
+    "bytes": 60804,
+    "triangles": 456,
+    "dimensionsMeters": [
+      2.5,
+      0.056,
+      1.15
+    ],
+    "surfaces": [
+      "wood",
+      "fabric",
+      "matte"
+    ],
+    "textures": [
+      [
+        128,
+        128
+      ],
+      [
+        128,
+        128
+      ],
+      [
+        128,
+        128
+      ],
+      [
+        128,
+        128
+      ]
+    ],
+    "movingParts": []
+  },
+  "dock.glb": {
+    "source": "background/tools/blender/office_props.py",
+    "bytes": 11804,
+    "triangles": 572,
+    "dimensionsMeters": [
+      0.171,
+      0.036,
+      0.078
+    ],
+    "surfaces": [
+      "metal",
+      "matte"
+    ],
+    "textures": [],
+    "movingParts": []
+  },
+  "documents.glb": {
+    "source": "background/tools/blender/office_props.py",
+    "bytes": 9848,
+    "triangles": 516,
+    "dimensionsMeters": [
+      0.206,
+      0.013,
+      0.264
+    ],
+    "surfaces": [
+      "matte"
+    ],
+    "textures": [],
+    "movingParts": []
+  },
+  "espresso.glb": {
+    "source": "background/tools/blender/office_props.py",
+    "bytes": 24176,
+    "triangles": 1416,
+    "dimensionsMeters": [
+      0.44,
+      0.483,
+      0.377
+    ],
+    "surfaces": [
+      "polymer",
+      "metal",
+      "matte"
+    ],
+    "textures": [],
+    "movingParts": []
+  },
+  "handbook.glb": {
+    "source": "background/tools/blender/office_props.py",
+    "bytes": 24156,
+    "triangles": 1188,
+    "dimensionsMeters": [
+      0.225,
+      0.028,
+      0.303
+    ],
+    "surfaces": [
+      "fabric",
+      "matte"
+    ],
+    "textures": [
+      [
+        128,
+        128
+      ],
+      [
+        128,
+        128
+      ]
+    ],
+    "movingParts": []
+  },
+  "hdmi-connected.glb": {
+    "source": "background/tools/blender/office_props.py",
+    "bytes": 13096,
+    "triangles": 904,
+    "dimensionsMeters": [
+      0.158,
+      0.019,
+      0.338
+    ],
+    "surfaces": [
+      "polymer",
+      "metal",
+      "matte"
+    ],
+    "textures": [],
+    "movingParts": []
+  },
+  "hdmi-hub.glb": {
+    "source": "background/tools/blender/office_props.py",
+    "bytes": 8844,
+    "triangles": 403,
+    "dimensionsMeters": [
+      0.22,
+      0.027,
+      0.14
+    ],
+    "surfaces": [
+      "metal",
+      "matte"
+    ],
+    "textures": [],
+    "movingParts": []
+  },
+  "hdmi-loose.glb": {
+    "source": "background/tools/blender/office_props.py",
+    "bytes": 13028,
+    "triangles": 904,
+    "dimensionsMeters": [
+      0.153,
+      0.019,
+      0.382
+    ],
+    "surfaces": [
+      "polymer",
+      "metal",
+      "matte"
+    ],
+    "textures": [],
+    "movingParts": []
+  },
+  "keyboard.glb": {
+    "source": "3d_assets/keyboard.glb (tools/prepare-keyboard.mjs)",
+    "bytes": 164100,
+    "triangles": 11999,
+    "dimensionsMeters": [
+      0.44,
+      0.054,
+      0.167
+    ],
+    "surfaces": [
+      "keyboard"
+    ],
+    "textures": [
+      [
+        1024,
+        1024
+      ]
+    ],
+    "movingParts": []
+  },
+  "laptop.glb": {
+    "source": "background/tools/blender/office_props.py",
+    "bytes": 104484,
+    "triangles": 8633,
+    "dimensionsMeters": [
+      0.461,
+      0.298,
+      0.31
+    ],
+    "surfaces": [
+      "metal",
+      "matte",
+      "polymer"
+    ],
+    "textures": [],
+    "movingParts": [
+      "Lid"
+    ]
+  },
+  "monitor.glb": {
+    "source": "background/tools/blender/office_props.py",
+    "bytes": 10664,
+    "triangles": 675,
+    "dimensionsMeters": [
+      0.72,
+      0.742,
+      0.215
+    ],
+    "surfaces": [
+      "metal",
+      "polymer",
+      "matte"
+    ],
+    "textures": [],
+    "movingParts": []
+  },
+  "mug.glb": {
+    "source": "background/tools/blender/office_props.py",
+    "bytes": 8264,
+    "triangles": 660,
+    "dimensionsMeters": [
+      0.13,
+      0.099,
+      0.093
+    ],
+    "surfaces": [
+      "polymer",
+      "matte"
+    ],
+    "textures": [],
+    "movingParts": []
+  },
+  "pantry-counter.glb": {
+    "source": "background/tools/blender/office_props.py",
+    "bytes": 63008,
+    "triangles": 1104,
+    "dimensionsMeters": [
+      3.03,
+      0.993,
+      0.74
+    ],
+    "surfaces": [
+      "metal",
+      "matte",
+      "wood"
+    ],
+    "textures": [
+      [
+        128,
+        128
+      ],
+      [
+        128,
+        128
+      ]
+    ],
+    "movingParts": []
+  },
+  "pen.glb": {
+    "source": "background/tools/blender/office_props.py",
+    "bytes": 4600,
+    "triangles": 96,
+    "dimensionsMeters": [
+      0.16,
+      0.016,
+      0.011
+    ],
+    "surfaces": [
+      "polymer",
+      "metal"
+    ],
+    "textures": [],
+    "movingParts": []
+  },
+  "planning-board.glb": {
+    "source": "background/tools/blender/office_props.py",
+    "bytes": 14756,
+    "triangles": 804,
+    "dimensionsMeters": [
+      3.38,
+      2.545,
+      0.49
+    ],
+    "surfaces": [
+      "metal",
+      "matte"
+    ],
+    "textures": [],
+    "movingParts": []
+  },
+  "plant-broad.glb": {
+    "source": "background/tools/blender/office_props.py",
+    "bytes": 17004,
+    "triangles": 1768,
+    "dimensionsMeters": [
+      1.047,
+      1.313,
+      1.048
+    ],
+    "surfaces": [
+      "matte"
+    ],
+    "textures": [],
+    "movingParts": []
+  },
+  "plant-fine.glb": {
+    "source": "background/tools/blender/office_props.py",
+    "bytes": 20556,
+    "triangles": 2176,
+    "dimensionsMeters": [
+      1.018,
+      1.36,
+      1.035
+    ],
+    "surfaces": [
+      "matte"
+    ],
+    "textures": [],
+    "movingParts": []
+  },
+  "player-workstation.glb": {
+    "source": "3d_assets/Hi3D_Untitled_allparts_20261205_191207.glb",
+    "bytes": 279344,
+    "triangles": 28359,
+    "dimensionsMeters": [
+      0.934,
+      0.565,
+      0.44
+    ],
+    "surfaces": [
+      "pbr_material"
+    ],
+    "textures": [
+      [
+        1024,
+        1024
+      ]
+    ],
+    "movingParts": []
+  },
+  "presentation-display.glb": {
+    "source": "background/tools/blender/office_props.py",
+    "bytes": 11772,
+    "triangles": 647,
+    "dimensionsMeters": [
+      3.38,
+      1.94,
+      0.152
+    ],
+    "surfaces": [
+      "metal",
+      "polymer",
+      "matte"
+    ],
+    "textures": [],
+    "movingParts": []
+  },
+  "printer.glb": {
+    "source": "background/tools/blender/office_props.py",
+    "bytes": 18008,
+    "triangles": 972,
+    "dimensionsMeters": [
+      0.7,
+      0.942,
+      0.619
+    ],
+    "surfaces": [
+      "polymer",
+      "matte"
+    ],
+    "textures": [],
+    "movingParts": []
+  },
+  "reading-lamp.glb": {
+    "source": "background/tools/blender/office_props.py",
+    "bytes": 6280,
+    "triangles": 340,
+    "dimensionsMeters": [
+      0.303,
+      0.376,
+      0.2
+    ],
+    "surfaces": [
+      "metal",
+      "glow"
+    ],
+    "textures": [],
+    "movingParts": []
+  },
+  "reception.glb": {
+    "source": "background/tools/blender/office_props.py",
+    "bytes": 184208,
+    "triangles": 6075,
+    "dimensionsMeters": [
+      3.66,
+      1.06,
+      1.02
+    ],
+    "surfaces": [
+      "matte",
+      "wood"
+    ],
+    "textures": [
+      [
+        128,
+        128
+      ],
+      [
+        128,
+        128
+      ]
+    ],
+    "movingParts": []
+  },
+  "sales-shell.glb": {
+    "source": "background/tools/blender/office_shells.py",
+    "bytes": 336344,
+    "triangles": 24235,
+    "dimensionsMeters": [
+      84.951,
+      32,
+      84.342
+    ],
+    "surfaces": [
+      "matte",
+      "carpet",
+      "wood",
+      "metal",
+      "glass",
+      "glow"
+    ],
+    "textures": [
+      [
+        128,
+        128
+      ],
+      [
+        128,
+        128
+      ],
+      [
+        128,
+        128
+      ],
+      [
+        128,
+        128
+      ]
+    ],
+    "movingParts": []
+  },
+  "smartphone.glb": {
+    "source": "background/tools/blender/office_props.py",
+    "bytes": 19476,
+    "triangles": 1377,
+    "dimensionsMeters": [
+      0.086,
+      0.013,
+      0.165
+    ],
+    "surfaces": [
+      "metal",
+      "polymer",
+      "matte"
+    ],
+    "textures": [],
+    "movingParts": []
+  },
+  "sofa.glb": {
+    "source": "background/tools/blender/office_props.py",
+    "bytes": 81964,
+    "triangles": 2876,
+    "dimensionsMeters": [
+      2.3,
+      0.979,
+      0.86
+    ],
+    "surfaces": [
+      "fabric",
+      "matte"
+    ],
+    "textures": [
+      [
+        128,
+        128
+      ],
+      [
+        128,
+        128
+      ]
+    ],
+    "movingParts": []
+  },
+  "studio-shell.glb": {
+    "source": "background/tools/blender/office_shells.py",
+    "bytes": 246752,
+    "triangles": 13388,
+    "dimensionsMeters": [
+      39,
+      4.235,
+      36.845
+    ],
+    "surfaces": [
+      "matte",
+      "wood",
+      "carpet",
+      "metal",
+      "glass",
+      "glow"
+    ],
+    "textures": [
+      [
+        128,
+        128
+      ],
+      [
+        128,
+        128
+      ],
+      [
+        128,
+        128
+      ],
+      [
+        128,
+        128
+      ]
+    ],
+    "movingParts": []
+  },
+  "telephone.glb": {
+    "source": "background/tools/blender/office_props.py",
+    "bytes": 54968,
+    "triangles": 4822,
+    "dimensionsMeters": [
+      0.245,
+      0.086,
+      0.228
+    ],
+    "surfaces": [
+      "polymer",
+      "matte"
+    ],
+    "textures": [],
+    "movingParts": [
+      "Handset"
+    ]
+  },
+  "water-cooler.glb": {
+    "source": "background/tools/blender/office_props.py",
+    "bytes": 15020,
+    "triangles": 1184,
+    "dimensionsMeters": [
+      0.37,
+      1.23,
+      0.419
+    ],
+    "surfaces": [
+      "polymer",
+      "matte"
+    ],
+    "textures": [],
+    "movingParts": []
+  }
+}

@@ -22,7 +22,7 @@ npm run dev          # → http://127.0.0.1:5180  (office + integration panel)
 | `/?placeholders` | The same office with every GLB replaced by its procedural placeholder (fallback test) |
 | `/?debug` | Shows collision boxes and interaction radii (also toggled with the <kbd>`</kbd> key) |
 | `/?spawn=desk&quality=low` | Pick a spawn (`entrance`, `reception`, `desk`, `meetingRoom`, `managerOffice`, `planning`) and a quality level |
-| `/sales.html` | **Sales module**, “The Kopi Kita Deal”, a playable career mission built on this office (add `?fresh` to start over) |
+| `/sales.html` | **Sales module**, “50 Numbers, 3 Buyers”, the storyboard's Sales Executive day built on this office (`?fresh` starts over, `?speed=N` speeds up the clock) |
 | `/asset-viewer.html` | Renders every optimized Hi3D model from four angles, to identify it and check its orientation. `?manifest=models/sales/manifest.json` shows the Blender sales props |
 
 Requires Node 20+ (tested with Node 24).
@@ -48,10 +48,11 @@ Walls between the camera and the player drop to a low stub automatically, so the
 
 [modules/sales/](modules/sales/) is the first career module. It shows how a module uses the environment: the office files stay unchanged and the module talks to it only through the API below.
 
-- **Play:** `npm run dev`, then open http://127.0.0.1:5180/sales.html (10–12 minutes, saves automatically).
-- **Design doc:** [modules/sales/DESIGN.md](modules/sales/DESIGN.md) covers the core loop and beats, the rubric, and how each of Nielsen's heuristics and Norman's principles maps to a feature.
-- **Content:** [modules/sales/scenario.js](modules/sales/scenario.js) holds all text, choices, prices and rules as data.
-- **Rules and score:** [modules/sales/engine.js](modules/sales/engine.js) is a pure, event-sourced, unit-tested reducer.
+- **Play:** `npm run dev`, then open http://127.0.0.1:5180/sales.html (a 20-minute day that saves automatically). Add `?fresh` to start over, or `?speed=10` to run the clock 10 times faster.
+- **Story:** follows [STORYLINE.md](../STORYLINE.md) §4: Handbook and passwords, a 50-number directory dialled by hand, Apex Agency for Batch 2, walk-in buyers with patience timers, Boss Tan's callback, Richard's check-in and the 20:00 meeting (carry your laptop, plug in HDMI, pitch).
+- **Design doc:** [modules/sales/DESIGN.md](modules/sales/DESIGN.md) covers the timeline, the events (S-01…S-11), the rubric and how Nielsen's heuristics and Norman's principles map to features.
+- **Content:** [modules/sales/scenario.js](modules/sales/scenario.js) holds all text, timing, prices and rules as data.
+- **Rules and score:** [modules/sales/engine.js](modules/sales/engine.js) is a pure, event-sourced, unit-tested reducer. [modules/sales/talk.js](modules/sales/talk.js) understands what the player says or types, without AI.
 - **3D props:** [tools/blender/sales_props.py](tools/blender/sales_props.py) builds the deal bell, brochure stand, coffee samples and contract folder in Blender, saved to `public/models/sales/`.
 
 To add another career, copy this pattern: cast the NPCs with `setNpcInfo`, rename hotspots with `updateInteraction`, add props with `registerAsset` + `addObject`, and route the `interact` event by mission stage.

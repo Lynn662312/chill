@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 
 interface DeskPhoneHUDProps {
+  paused?: boolean;
   dialedNumber: string;
   onDialInput: (digit: string) => void;
   onSetDialedNumber: (value: string) => void;
@@ -21,6 +22,7 @@ interface DeskPhoneHUDProps {
   onHangUp: () => void;
   onClose: () => void;
   activeCallLabel: string | null;
+  typedCalls?: boolean;
   isCallerSpeaking: boolean;
   lastDialedNumber: string;
 }
@@ -41,6 +43,7 @@ const KEYPAD_KEYS: { digit: string; letters: string }[] = [
 ];
 
 export function DeskPhoneHUD({
+  paused = false,
   dialedNumber,
   onDialInput,
   onSetDialedNumber,
@@ -50,6 +53,7 @@ export function DeskPhoneHUD({
   onHangUp,
   onClose,
   activeCallLabel,
+  typedCalls = false,
   isCallerSpeaking,
   lastDialedNumber,
 }: DeskPhoneHUDProps) {
@@ -65,11 +69,12 @@ export function DeskPhoneHUD({
       setOnHold(false);
       return;
     }
+    if (paused) return;
     const timer = window.setInterval(() => {
       setCallSeconds((s) => s + 1);
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [activeCallLabel]);
+  }, [activeCallLabel, paused]);
 
   const formatTimer = (sec: number) => {
     const mm = String(Math.floor(sec / 60)).padStart(2, '0');
@@ -86,7 +91,7 @@ export function DeskPhoneHUD({
 
   return (
     <aside
-      aria-label="Office Desk Phone"
+      aria-label="Desk phone"
       className="fixed right-5 bottom-24 z-30 w-[332px] rounded-2xl bg-[#1a1d22] border-2 border-[#323741] shadow-2xl overflow-hidden text-stone-100 select-none"
     >
       {/* Realistic Hardware Top Bezel & Handset Cradle Status LED */}
@@ -140,7 +145,7 @@ export function DeskPhoneHUD({
               </div>
               <p className="text-[11px] text-amber-300 flex items-center gap-1.5">
                 <Mic className="w-3.5 h-3.5 shrink-0" />
-                <span>Voice Only — Tap mic below to talk!</span>
+                <span>{typedCalls ? 'Speak or type in the talk bar.' : 'Voice only. Tap the mic to talk.'}</span>
               </p>
             </div>
           ) : (
@@ -154,11 +159,11 @@ export function DeskPhoneHUD({
                   const val = e.target.value.replace(/[^0-9\-*#+\s]/g, '').slice(0, 15);
                   onSetDialedNumber(val);
                 }}
-                placeholder="Type number..."
+                placeholder="Enter number"
                 className="w-full bg-transparent font-mono text-lg tracking-widest text-sky-100 placeholder:text-sky-300/35 focus:outline-none select-text"
               />
               <p className="text-[10px] text-sky-300/60">
-                Check your Laptop or Handbook for numbers
+                Call list is on your laptop. Apex Agency's number is in the handbook.
               </p>
             </form>
           )}
@@ -178,6 +183,7 @@ export function DeskPhoneHUD({
           <button
             type="button"
             disabled={!activeCallLabel}
+            aria-pressed={muted}
             onClick={() => setMuted((v) => !v)}
             className={`py-1.5 rounded-lg border text-[10px] flex flex-col items-center gap-0.5 cursor-pointer disabled:opacity-35 ${
               muted
@@ -191,6 +197,7 @@ export function DeskPhoneHUD({
           <button
             type="button"
             disabled={!activeCallLabel}
+            aria-pressed={onHold}
             onClick={() => setOnHold((v) => !v)}
             className={`py-1.5 rounded-lg border text-[10px] flex flex-col items-center gap-0.5 cursor-pointer disabled:opacity-35 ${
               onHold
@@ -203,6 +210,7 @@ export function DeskPhoneHUD({
           </button>
           <button
             type="button"
+            aria-pressed={speakerOn}
             onClick={() => setSpeakerOn((v) => !v)}
             className={`py-1.5 rounded-lg border text-[10px] flex flex-col items-center gap-0.5 cursor-pointer ${
               speakerOn
@@ -242,7 +250,7 @@ export function DeskPhoneHUD({
             className="w-full py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-bold tracking-wide flex items-center justify-center gap-2 shadow-lg cursor-pointer"
           >
             <PhoneOff className="w-4 h-4" />
-            <span>End Call</span>
+            <span>End call</span>
           </button>
         ) : (
           <div className="flex items-center gap-1.5">

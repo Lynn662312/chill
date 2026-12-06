@@ -61,7 +61,15 @@ test('conditional character roster spawns exact actors per role and client_reque
   ]);
 
   const analystActors = getActiveCharacterList('analyst');
-  assert.deepEqual(analystActors.sort(), ['boss', 'manager', 'mock_sales']);
+  assert.deepEqual(analystActors.sort(), [
+    'boss',
+    'customer_cafe',
+    'customer_handicraft',
+    'manager',
+    'mock_sales',
+  ]);
+  // Sales mode never spawns Sales Alex: the player is the salesperson.
+  assert.equal(salesActors.includes('mock_sales'), false);
 
   assert.equal(CLIENT_REQUESTS_TXT.includes('SWEET CRUMB BAKERY'), true);
   assert.equal(CLIENT_REQUESTS_TXT.includes('100'), true);
@@ -178,3 +186,22 @@ test('simplifySpokenText removes academic and corporate jargon from all spoken l
   assert.equal(simple.includes('needs'), true);
 });
 
+
+test('captions keep underscores inside file names but drop markdown emphasis', () => {
+  assert.equal(simplifySpokenText('Read client_requests.txt on your laptop.'), 'Read client_requests.txt on your laptop.');
+  assert.equal(simplifySpokenText('Open _client_requests.txt_ now'), 'Open client_requests.txt now');
+  assert.equal(simplifySpokenText('This is __really__ **important**'), 'This is really important');
+  assert.doesNotMatch(simplifySpokenText('Check client_requests.txt and notes.txt'), /clientrequests/);
+});
+
+test('every rejector has its own excuse, and trade-specific lines go to the matching shop', () => {
+  const rejectors = createInitialMemory('sales').leads.filter((l) => l.kind === 'rejector');
+  assert.equal(rejectors.length, 19);
+  const excuses = rejectors.map((l) => l.quickExcuse);
+  assert.equal(new Set(excuses).size, excuses.length, 'no two rejectors say the same line');
+  for (const lead of rejectors) {
+    if (/fishball/i.test(lead.quickExcuse ?? '')) assert.match(lead.business, /Fishball/);
+    if (/tyre/i.test(lead.quickExcuse ?? '')) assert.match(lead.business, /Tyre/);
+    assert.doesNotMatch(lead.quickExcuse ?? '', /\b(miss|bro)\b/i, 'no guessing the caller’s gender');
+  }
+});

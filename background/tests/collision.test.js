@@ -61,3 +61,15 @@ test('findPath returns null when the goal is sealed off', async () => {
   w.addBox(-0.1, 0.1, -5, 5);
   assert.equal(w.findPath(-2, 0, 2, 0, 0.3), null);
 });
+
+test('findPath reaches a clear spot beside a desk even when its grid cell centre is not clear', () => {
+  const w = world(); // wall across z = 0 between x = -1 and 1
+  w.addBox(-1, 1, 1.1, 2, 'desk');
+  // (0, 0.79) is 0.31 m from the desk, but its 0.25 m cell is centred at z = 0.875, inside the desk margin.
+  assert.equal(w.isFree(0, 0.79, 0.3), true);
+  const path = w.findPath(0, -2, 0, 0.79, 0.3);
+  assert.ok(path, 'route found');
+  let [x, z] = [0, -2];
+  for (const [px, pz] of path) { assert.ok(w.canWalk(x, z, px, pz, 0.3), `segment blocked at ${px},${pz}`); [x, z] = [px, pz]; }
+  assert.deepEqual(path.at(-1), [0, 0.79]);
+});

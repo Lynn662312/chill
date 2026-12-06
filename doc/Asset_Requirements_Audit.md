@@ -1,12 +1,13 @@
 # CareerSim — remaining asset checklist
 
-**Audit date:** 5 December 2026  
+**Audit date:** 6 December 2026
+
 **Basis:** current source code, asset registries, model manifests and GLB metadata in this repository.  
-**Immediate scope:** polish the immersive Product Manager background. Shared-office, Sales and storyboard requirements are listed separately so they do not expand the PM background into a mission module.
+**Active game:** the storyboard career chooser runs Sales in the shared office and Product Analyst in the Product Manager studio. See the [current asset checklist](#8-integrated-game-asset-checklist) for delivered and pending items. The inventories below also describe the standalone design tools.
 
-## 1. What we actually need next
+## 1. Original standalone environment inventory
 
-The main desks, office chair, conference furniture and exterior building already exist. The most useful additions for the **current PM background** are:
+Sections 1 through 6 describe the original standalone art inventory from 5 December. Section 8 records the current playable React game. The main desks, office chair, conference furniture and exterior building already exist. The list below covers additions for the **current PM background**.
 
 1. **One finished player character**, rigged for idle and walking.
 2. **A lounge furniture set:** sofa, coffee table and an optional armchair.
@@ -35,8 +36,8 @@ There are **seven source GLBs** in [`3d_assets/`](../3d_assets/). The PM scene l
 
 | Existing source file | What we have | Current use / next action |
 |---|---|---|
-| `Hi3D_Untitled_allparts_20261205_191207.glb` | Clean desk with dual monitors, laptop, keyboard/mouse and small accessories | **PM:** main workstation plus three team desks. **Shared office:** reuse to replace rough older workstations; not yet configured there. |
-| `Hi3D_Modern Conference Table Set 3D Model_allparts_20261205_192425.glb` | Conference table with upholstered chairs | **PM:** meeting and collaboration areas. **Shared office:** available to adapt, but its `meetingTable` still uses a procedural model. |
+| `Hi3D_Untitled_allparts_20261205_191207.glb` | Clean desk with dual monitors, laptop, keyboard/mouse and small accessories | **PM:** main workstation plus three team desks. **Integrated Sales:** player and team workstations. The standalone shared-office demo still shows the older set. |
+| `Hi3D_Modern Conference Table Set 3D Model_allparts_20261205_192425.glb` | Conference table with upholstered chairs | **PM:** meeting and collaboration areas. **Integrated Sales:** meeting room. The standalone demo uses a procedural meeting table. |
 | `Hi3D_Modern Office Building 3D Miniature Model_allparts_20261205_184735.glb` | Exterior office building with surrounding base | **PM:** courtyard view through the windows. A second building is unnecessary for the current background. |
 | `Hi3D-2026-12-05 (4).glb` | Ergonomic office chair | Used by both office implementations. Reuse for desk/visitor seating where the style fits. |
 | `Hi3D-2026-12-05.glb` | Older workstation with desk, monitors, partition and chair | Still used for six shared-office workstations. Superseded in PM by the cleaner desk. |
@@ -77,7 +78,7 @@ Quantities below are **unique reusable assets**, not the number of copies placed
 
 **Optional within the lounge set:** one armchair for a more convincing customer-conversation arrangement. It is an enhancement; there is no missing armchair load request in the current code.
 
-Implementation reference: [`background/product-manager/src/world.js`](../background/product-manager/src/world.js). The PM scene currently has **one player and no NPC population**. NPC procurement belongs to the broader application work below.
+Implementation reference: [`background/product-manager/src/world.js`](../background/product-manager/src/world.js). The standalone PM scene has **one player and no NPC population**. The integrated Product Analyst shift adds the storyboard cast. NPC procurement belongs to the broader application work below.
 
 ## 4. P2 — shared-office and interaction assets
 
@@ -111,8 +112,8 @@ No finished imported character model was found in the audited source/runtime ass
 |---|---|---|
 | **PM background** | Player only | One player model is sufficient for the current scope. |
 | **Shared office** | Player; Manager; Receptionist; Team Lead; two Colleagues | Six simultaneous bodies. Reuse one compatible rig with distinct clothing/hair/material variants. |
-| **Current Sales module** | Shared roster becomes Puan Aisyah, Mei, Daniel, Arun and Siti; adds customer Encik Hafiz | Shared six bodies plus one visitor when present. These are role/name variants, not a requirement for an unrelated character pack. |
-| **Storyboard mock** | Player, Boss Richard, Manager Elena, Bakery Auntie Mei Lin, Cafe Owner Marcus and Sales Alex; spawning depends on role | Six authored looks described in `PRODUCTION_SPEC.md`, with a compatible shared rig. This cast is different from the current Sales module; do not commission both as one mandatory roster. |
+| **Standalone Kopi Kita Sales demo** | Shared roster becomes Puan Aisyah, Mei, Daniel, Arun and Siti; adds customer Encik Hafiz | Shared six bodies plus one visitor when present. These are role/name variants, not a requirement for an unrelated character pack. |
+| **Integrated Day One shifts** | Player, Boss Richard, Manager Elena, Bakery Auntie Mei Lin, Cafe Owner Marcus and Sales Alex; spawning depends on role | Six authored looks described in `PRODUCTION_SPEC.md`, with a compatible shared rig. This cast is different from the current Sales module; do not commission both as one mandatory roster. |
 
 Furniture Boss Tan, Agency Rep Sarah and generic phone leads are **voice/dialogue participants**, not scene-character slots in the current storyboard types. They do not require 3D bodies unless the story changes to show them physically.
 
@@ -159,16 +160,41 @@ These are proposed project delivery targets, not measured performance guarantees
 - **Provenance:** record source/creator, license or generation provenance, permitted redistribution, original filename, runtime path, dimensions, triangle count, texture size and any animation names.
 - **Acceptance:** inspect from all three PM camera modes, check seating/desktop scale, update collision footprints and approach points, verify named display surfaces, and check the target laptop/mobile device after import.
 
-## 8. Practical production order
+## 8. Integrated game asset checklist
 
-- [ ] **Reuse first:** adapt the clean workstation and conference set to the shared office; remove duplicated built-in/placed chairs and update hotspots/colliders together.
-- [ ] **PM character:** deliver one player with idle/walk and integrate its animations.
-- [ ] **PM furniture:** deliver sofa + coffee table, two plant variants, planning-board frame and coffee-point props.
-- [ ] **Shared interaction props:** telephone and presentation-screen frame; extract or author a monitor with a live screen surface.
-- [ ] **Shared office dressing:** reception counter, cabinets, printer and water cooler, reusing the PM material palette.
-- [ ] **Broader character cast:** deliver role variants and visitor animations for the specific scenario being integrated.
-- [ ] **Conditional storyboard props:** portable laptop/dock, smartphone, handbook and HDMI kit only when those interactions are adopted.
-- [ ] **Final atmosphere:** optional sound, material maps, signage and small decorative items.
+The React career chooser on port 3000 runs the Day One Sales Executive and Product Analyst stories, their original devices and the boss meeting. The Sales layout follows Claude's playable Sales demo. Product uses the team's Product Manager studio and courtyard. The proposal also describes future events beyond this art integration.
+
+### Available in the playable offices
+
+- [x] Original Hi3D workstations, ergonomic chairs, conference furniture and the Product courtyard building. The player uses a derivative of the supplied workstation with the baked laptop removed. The independent laptop can leave the desk.
+- [x] Both room shells are Blender GLBs with modelled floors, glazing, mullions, meeting partitions, directional signs, lights and trim. The Sales floor is 28 m wide and its depth grew from 20 m to 24 m. The Product studio is 13.5 m deep and its width grew from 18.5 m to 23.5 m. Collision uses the same floor plans as the exports.
+- [x] Reception counter, sofa, armchair, coffee table, cabinets, broadleaf and narrow-leaf plants, espresso machine, pantry counter, ceramic mug, printer, water cooler and reading lamp.
+- [x] Framed planning board with a live face. The Sales board reads calls and CRM entries. The Product board reads file review, the draft solution and meeting progress.
+- [x] Portable laptop with keyboard legends and an independent lid, desk dock, coworker monitor surfaces, research-lounge monitor and wall presentation display. The same laptop model appears on the desk, in the player's hand and at the meeting.
+- [x] Keypad desk phone with liftable receiver, smartphone, stitched handbook, pen and documents. The Android phone and notes panel use the same simulation notes.
+- [x] HDMI hub, loose cable and connected cable, with live connection indicator and presentation slides.
+- [x] Existing Blender Sales props include the brochure stand at reception, deal bell, product sample tray and contract folio.
+
+### Outstanding
+
+- [ ] Finished human player and NPC assets with compatible movement, sitting and speaking animations. Current storyboard characters remain playable.
+- [ ] Optional recorded office ambience.
+
+### Art sources and rebuild
+
+The 27 device and furniture files and two room shells are original Blender models. They use metre-scale dimensions and vertex-coloured PBR materials. Timber, upholstery and carpet also carry tiled colour and normal maps. A fitted desk insert restores the surface hidden by the original scanned laptop. The player workstation is derived from the supplied Hi3D desk. All 30 runtime GLBs in this set are in [interiors](../background/public/models/interiors). The [model manifest](../background/public/models/interiors/manifest.json) records the measured bounds, triangle counts, surface materials, texture sizes, byte sizes and moving nodes. Live screens and signs that depend on game state use texture overlays. The remaining supplied Hi3D and Sales assets retain their original locations.
+
+Run the following from the repository root with Blender 4.2 LTS or newer on the path. The shell exporter also uses Node to read the shared room dimensions.
+
+```sh
+blender -b --python-exit-code 1 -P background/tools/blender/office_props.py
+blender -b --python-exit-code 1 -P background/tools/blender/office_shells.py
+cd background
+npm install
+node tools/prepare-interiors.mjs
+```
+
+The [floor plans and lounge placements](../background/src/config/dayOneRooms.js), [device and furniture source](../background/tools/blender/office_props.py), [architecture source](../background/tools/blender/office_shells.py) and [interactive devices](../storyboard_mock/dayone-sim/src/scene/officeBuilder.ts) reproduce the runtime placements.
 
 ## 9. Work that is not solved by new assets
 
@@ -176,4 +202,4 @@ Camera behavior, pathfinding, NPC logic, dialogue, mission state, live monitor c
 
 The original proposal's Software Engineer and Business Operations modules are historical scope context. They are not a reason to request server racks, engineering equipment, warehouses or new career environments for this PM-background task. The earlier PM mission prototype under `reference/` is also not an active asset requirement.
 
-This audit changes documentation only. It does not generate assets, replace models, change scenarios or merge the separate office implementations.
+The two integrated shifts share the storyboard mission state and use the authored layouts and runtime furniture listed above.

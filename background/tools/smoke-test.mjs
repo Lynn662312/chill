@@ -5,8 +5,7 @@
 // cycling, reset, input lock and runtime hotspots. Exits non-zero on failure.
 import { launch } from './browser.mjs';
 
-const arg = Object.fromEntries(process.argv.slice(2).map(a => a.replace(/^--/, '').split('=')));
-const URL = arg.url || 'http://127.0.0.1:5180/?quality=low';
+const URL = process.argv.find(arg => arg.startsWith('--url='))?.slice(6) || 'http://127.0.0.1:5180/?quality=low';
 const browser = await launch();
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
 const errors = [];
@@ -100,9 +99,10 @@ await check('Tab cycles between hotspots in reach', async () => {
   await waitFor(() => /Tab/.test(document.querySelector('.cs-prompt').textContent));
   const first = await evalJs(() => document.querySelector('.cs-prompt').textContent);
   await page.keyboard.press('Tab');
-  await page.waitForTimeout(400);
-  const second = await evalJs(() => document.querySelector('.cs-prompt').textContent);
-  assert(first !== second, `prompt unchanged: "${first}"`);
+  await waitFor(previous => {
+    const current = document.querySelector('.cs-prompt').textContent;
+    return current.includes('Tab') && current !== previous;
+  }, first);
 });
 
 await check('per-id onInteract callback + click on a hotspot (walks there, then interacts)', async () => {

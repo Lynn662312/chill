@@ -1,13 +1,30 @@
 import * as THREE from 'three';
 import type { NpcAction, NpcEmotion, SceneCharacterId } from '../types/simulation';
+import { animateLocomotion, playClip, type CharacterModelInstance } from './characterModels';
+
+/** A real chair: where the sitter's hips go, which way the chair faces, and its measured seat height. */
+export interface SeatSpot {
+  x: number;
+  z: number;
+  /** Yaw the chair faces (0 = +Z). */
+  yaw: number;
+  height: number;
+}
+
+// Floor clearance kept between a walking person and the player (both are ~0.3 m circles).
+export const PERSONAL_SPACE_M = 0.66;
+// Approved sit clips are authored for a standard 0.45 m office seat.
+const SIT_CLIP_SEAT_HEIGHT_M = 0.45;
+// Procedural rig: the underside of the pelvis/thighs sits this far (x heightScale) above the body origin.
+const SEAT_CONTACT_RATIO = 0.79;
 
 export interface CharacterAppearance {
-  id: SceneCharacterId;
+  id: SceneCharacterId | 'player';
   name: string;
   roleLabel: string;
   skinHex: number;
   hairHex: number;
-  hairStyle: 'executive' | 'bob' | 'bun' | 'sharp' | 'casual';
+  hairStyle: 'executive' | 'bob' | 'bun' | 'sharp' | 'casual' | 'short';
   jacketHex: number;
   shirtHex: number;
   pantsHex: number;
@@ -95,8 +112,23 @@ export const CHARACTER_APPEARANCES: Record<SceneCharacterId, CharacterAppearance
   },
 };
 
+// The student intern. Deliberately unlike Sales Alex so Sales mode never shows a second Alex.
+export const PLAYER_APPEARANCE: CharacterAppearance = {
+  id: 'player',
+  name: 'You',
+  roleLabel: 'Intern',
+  skinHex: 0xc48b66,
+  hairHex: 0x14110f,
+  hairStyle: 'short',
+  jacketHex: 0x1f3a52,
+  shirtHex: 0xf2f4f6,
+  pantsHex: 0x2f343b,
+  shoeHex: 0x1c1a19,
+  heightScale: 1.0,
+};
+
 export interface CharacterRig {
-  id: SceneCharacterId;
+  id: SceneCharacterId | 'player';
   root: THREE.Group;
   bodyPivot: THREE.Group;
   torso: THREE.Group;
@@ -110,24 +142,45 @@ export interface CharacterRig {
   leftKnee: THREE.Group;
   rightHip: THREE.Group;
   rightKnee: THREE.Group;
+  // Hand tips. In the rig's local frame +Z is forward, so the -X arm is the anatomical right.
+  leftHand: THREE.Group;
+  rightHand: THREE.Group;
   contactShadow: THREE.Mesh;
   // Pathfinding & state
   waypoints: THREE.Vector3[];
   facingTarget: THREE.Vector3;
   isSeated: boolean;
+  // The chair the character sits on when the walk ends (null: stand).
+  seat: SeatSpot | null;
   isSpeaking: boolean;
   action: NpcAction;
   emotion: NpcEmotion;
   walkPhase: number;
+  speed: number;
   visibleInScene: boolean;
   hitProxy: THREE.Mesh;
+  heightScale: number;
+  // Seconds spent waiting because the player stands in the way.
+  blockedFor: number;
+  // 0..1: people fade in at the reception door and fade out when they leave through it.
+  opacity: number;
+  fadeTarget: number;
+  materials: THREE.Material[];
+  model: CharacterModelInstance | null;
 }
 
 export function buildCharacterRig(
   id: SceneCharacterId,
   contactShadowTex: THREE.CanvasTexture
 ): CharacterRig {
-  const cfg = CHARACTER_APPEARANCES[id];
+  return buildRigFromAppearance(CHARACTER_APPEARANCES[id], contactShadowTex);
+}
+
+function buildRigFromAppearance(
+  cfg: CharacterAppearance,
+  contactShadowTex: THREE.CanvasTexture
+): CharacterRig {
+  const id = cfg.id;
   const root = new THREE.Group();
   root.name = `character_${id}`;
 
@@ -377,6 +430,9 @@ export function buildCharacterRig(
     hand.scale.set(0.85, 1.1, 0.7);
     hand.position.y = -0.265;
     elbow.add(hand);
+    const handAnchor = new THREE.Group();
+    handAnchor.position.y = -0.285;
+    elbow.add(handAnchor);
 
     if (withClipboard) {
       const board = new THREE.Mesh(
@@ -395,7 +451,7 @@ export function buildCharacterRig(
       board.add(page);
     }
 
-    return { shoulder, elbow };
+    return { shoulder, elbow, handAnchor };
   };
 
   const leftArm = buildArm(-1, false);
@@ -441,6 +497,15 @@ export function buildCharacterRig(
   hitProxy.userData = { interactType: 'character', characterId: id, label: `${cfg.name} · ${cfg.roleLabel}` };
   root.add(hitProxy);
 
+  const materials: THREE.Material[] = [];
+  root.traverse(object => {
+    const mesh = object as THREE.Mesh;
+    if (mesh.isMesh && mesh !== hitProxy && !materials.includes(mesh.material as THREE.Material)) {
+      materials.push(mesh.material as THREE.Material);
+    }
+  });
+  for (const material of materials) material.userData.baseOpacity = material.opacity;
+
   return {
     id,
     root,
@@ -456,17 +521,63 @@ export function buildCharacterRig(
     leftKnee: leftLeg.knee,
     rightHip: rightLeg.hip,
     rightKnee: rightLeg.knee,
+    leftHand: rightArm.handAnchor,
+    rightHand: leftArm.handAnchor,
     contactShadow,
     waypoints: [],
     facingTarget: new THREE.Vector3(0, 1.2, 2.2),
     isSeated: false,
+    seat: null,
     isSpeaking: false,
     action: 'stay',
     emotion: 'neutral',
     walkPhase: 0,
+    speed: 0,
     visibleInScene: true,
     hitProxy,
+    heightScale: cfg.heightScale,
+    blockedFor: 0,
+    opacity: 1,
+    fadeTarget: 1,
+    materials,
+    model: null,
   };
+}
+
+/** Floor point for the hips: a little behind the seat centre so the thighs lie on the cushion. */
+export function seatedPosition(seat: SeatSpot, target = new THREE.Vector3()) {
+  return target.set(seat.x - Math.sin(seat.yaw) * 0.12, 0, seat.z - Math.cos(seat.yaw) * 0.12);
+}
+
+/** Swap the procedural body for a verified GLB/VRM. The rig keeps its anchors, hit proxy and state. */
+export function attachCharacterModel(rig: CharacterRig, model: CharacterModelInstance) {
+  rig.bodyPivot.visible = false;
+  rig.root.add(model.root);
+  rig.model = model;
+  model.root.traverse(object => {
+    const mesh = object as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    // Own materials, so fading this person never fades another clone of the same file.
+    mesh.material = Array.isArray(mesh.material) ? mesh.material.map(m => m.clone()) : mesh.material.clone();
+    for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+      material.userData.baseOpacity = material.opacity;
+      rig.materials.push(material);
+    }
+  });
+  playClip(model, 'idle');
+}
+
+function applyOpacity(rig: CharacterRig) {
+  const faded = rig.opacity < 0.999;
+  for (const material of rig.materials) {
+    const base = material.userData.baseOpacity ?? 1;
+    material.opacity = base * rig.opacity;
+    const transparent = faded || base < 1;
+    if (material.transparent !== transparent) {
+      material.transparent = transparent;
+      material.needsUpdate = true;
+    }
+  }
 }
 
 const _deltaVec = new THREE.Vector3();
@@ -478,6 +589,12 @@ export function updateCharacterRig(
   elapsed: number,
   playerHeadPos: THREE.Vector3
 ): void {
+  if (rig.opacity !== rig.fadeTarget) {
+    rig.opacity = rig.fadeTarget > rig.opacity
+      ? Math.min(rig.fadeTarget, rig.opacity + dt * 2.2)
+      : Math.max(rig.fadeTarget, rig.opacity - dt * 2.2);
+    applyOpacity(rig);
+  }
   if (!rig.visibleInScene) {
     rig.root.visible = false;
     return;
@@ -486,6 +603,7 @@ export function updateCharacterRig(
 
   const damp = 1 - Math.exp(-8 * dt);
   let isWalking = false;
+  const beforeX = rig.root.position.x, beforeZ = rig.root.position.z;
 
   // Waypoint walking movement
   if (rig.waypoints.length > 0) {
@@ -494,23 +612,58 @@ export function updateCharacterRig(
     _deltaVec.y = 0;
     const dist = _deltaVec.length();
 
-    if (dist > 0.08) {
-      isWalking = true;
-      rig.isSeated = false;
-      const moveSpeed = rig.id === 'customer_cafe' ? 1.85 : 1.38;
-      const step = Math.min(dist, moveSpeed * dt);
+    // The last step into a chair: back into it facing the way the chair faces, lowering onto the seat.
+    const sittingDown = rig.seat !== null && rig.waypoints.length === 1
+      && seatedPosition(rig.seat, _localTarget).distanceToSquared(nextWp) < 1e-4;
+    if (sittingDown && dist > 0.02) {
+      rig.isSeated = true;
+      const step = Math.min(dist, 0.75 * dt);
       _deltaVec.normalize();
       rig.root.position.x += _deltaVec.x * step;
       rig.root.position.z += _deltaVec.z * step;
-
+      rig.root.rotation.y = lerpAngle(rig.root.rotation.y, rig.seat!.yaw, damp);
+    } else if (sittingDown) {
+      rig.root.position.x = nextWp.x;
+      rig.root.position.z = nextWp.z;
+      rig.waypoints.shift();
+    } else if (dist > 0.015) {
+      rig.isSeated = false;
       const desiredYaw = Math.atan2(_deltaVec.x, _deltaVec.z);
+      const turn = Math.max(0.15, Math.cos(normalizeAngle(desiredYaw - rig.root.rotation.y)));
+      const cruise = rig.id === 'customer_cafe' ? 1.5 : 1.05;
+      const braking = rig.waypoints.length === 1 ? Math.sqrt(2 * 3 * dist) : cruise;
+      const targetSpeed = Math.min(cruise, braking) * turn;
+      rig.speed += THREE.MathUtils.clamp(targetSpeed - rig.speed, -4 * dt, 3 * dt);
+      const step = Math.min(dist, rig.speed * dt);
+      _deltaVec.normalize();
+      const nextX = rig.root.position.x + _deltaVec.x * step;
+      const nextZ = rig.root.position.z + _deltaVec.z * step;
+      // Never walk into (or through) the player: stop and wait; the scene re-routes around them.
+      const before = Math.hypot(rig.root.position.x - playerHeadPos.x, rig.root.position.z - playerHeadPos.z);
+      const after = Math.hypot(nextX - playerHeadPos.x, nextZ - playerHeadPos.z);
+      if (after < PERSONAL_SPACE_M && after < before) {
+        rig.blockedFor += dt;
+        rig.speed = 0;
+      } else {
+        rig.blockedFor = 0;
+        isWalking = true;
+        rig.root.position.x = nextX;
+        rig.root.position.z = nextZ;
+        rig.walkPhase += dt * (rig.id === 'customer_cafe' ? 9.5 : 7.2);
+      }
       rig.root.rotation.y = lerpAngle(rig.root.rotation.y, desiredYaw, damp);
-      rig.walkPhase += dt * (rig.id === 'customer_cafe' ? 9.5 : 7.2);
     } else {
       rig.root.position.x = nextWp.x;
       rig.root.position.z = nextWp.z;
       rig.waypoints.shift();
+      rig.blockedFor = 0;
     }
+  } else if (rig.isSeated && rig.seat) {
+    // Seated: the body follows the chair, swivelling a little toward whoever they talk to.
+    _deltaVec.subVectors(rig.facingTarget, rig.root.position);
+    const toTarget = _deltaVec.lengthSq() > 0.01 ? Math.atan2(_deltaVec.x, _deltaVec.z) : rig.seat.yaw;
+    const swivel = THREE.MathUtils.clamp(normalizeAngle(toTarget - rig.seat.yaw), -0.4, 0.4);
+    rig.root.rotation.y = lerpAngle(rig.root.rotation.y, rig.seat.yaw + swivel, damp * 0.75);
   } else {
     // Face target smoothly when stationary
     _deltaVec.subVectors(rig.facingTarget, rig.root.position);
@@ -521,9 +674,25 @@ export function updateCharacterRig(
     }
   }
 
-  // Seated vs standing hip/knee + height adjustment
-  const targetBodyY = rig.isSeated ? -0.36 : isWalking ? Math.abs(Math.sin(rig.walkPhase)) * 0.032 : 0;
+  // Seated on the measured seat height vs standing.
+  const seatedBodyY = rig.seat ? rig.seat.height - SEAT_CONTACT_RATIO * rig.heightScale : -0.36;
+  const targetBodyY = rig.isSeated ? seatedBodyY : isWalking ? Math.abs(Math.sin(rig.walkPhase)) * 0.032 : 0;
   rig.bodyPivot.position.y = THREE.MathUtils.lerp(rig.bodyPivot.position.y, targetBodyY, damp);
+
+  if (rig.model) {
+    const speed = isWalking && dt > 0 ? Math.hypot(rig.root.position.x - beforeX, rig.root.position.z - beforeZ) / dt : 0;
+    if (isWalking) animateLocomotion(rig.model, speed, dt);
+    else {
+      rig.speed = 0;
+      playClip(rig.model, rig.isSeated ? 'sit' : rig.isSpeaking ? 'talk' : 'idle');
+      rig.model.mixer.update(dt);
+    }
+    const seated = rig.isSeated && rig.seat && rig.model.actions.sit;
+    rig.model.root.position.y = THREE.MathUtils.lerp(rig.model.root.position.y,
+      seated ? rig.seat!.height - SIT_CLIP_SEAT_HEIGHT_M : 0, damp);
+    rig.model.root.position.z = THREE.MathUtils.lerp(rig.model.root.position.z,
+      seated ? rig.model.seatOffset.z : 0, damp);
+  }
 
   if (isWalking) {
     const swing = Math.sin(rig.walkPhase) * 0.45;
@@ -650,30 +819,27 @@ export interface PlayerAvatarRig {
   leftKnee: THREE.Group;
   rightHip: THREE.Group;
   rightKnee: THREE.Group;
+  // Anatomical right hand tip (holds the loose HDMI connector).
+  rightHand: THREE.Group;
+  // Resting point for a closed laptop held flat on both forearms.
+  carryAnchor: THREE.Group;
   walkPhase: number;
+  model: CharacterModelInstance | null;
 }
 
 export function buildPlayerAvatarRig(contactShadowTex: THREE.CanvasTexture): PlayerAvatarRig {
-  const base = buildCharacterRig('mock_sales', contactShadowTex);
+  const base = buildRigFromAppearance(PLAYER_APPEARANCE, contactShadowTex);
   base.root.name = 'player_avatar';
-  // Hide NPC hit proxy so player doesn't click themselves in 3rd-person
-  base.hitProxy.visible = false;
+  // The player never clicks themselves.
   base.root.remove(base.hitProxy);
 
-  // Give player a crisp slate-navy intern cardigan / smart-casual look distinct from Alex
-  const playerJacket = new THREE.MeshStandardMaterial({ color: 0x1f3a52, roughness: 0.7, metalness: 0.05 });
-  base.torso.traverse((obj) => {
-    if (obj instanceof THREE.Mesh) {
-      const mat = obj.material as THREE.MeshStandardMaterial;
-      if (mat && mat.color && mat.color.getHex() === 0x4f6d7a) {
-        obj.material = playerJacket;
-      }
-      // Hide Alex's clipboard on player avatar
-      if (mat && mat.color && (mat.color.getHex() === 0x334155 || mat.color.getHex() === 0xf8fafc)) {
-        obj.visible = false;
-      }
-    }
-  });
+  // Forearm top when both arms hold the laptop out in front (see the carry pose below). Measured:
+  // forearm tops at 1.134 m, chest front at z 0.115 m; the closed laptop is 0.31 m deep, so its
+  // back edge stays 3 cm clear of the shirt and tie while it rests on both forearms.
+  const carryAnchor = new THREE.Group();
+  carryAnchor.name = 'player_carry_anchor';
+  carryAnchor.position.set(0, 0.198, 0.30);
+  base.torso.add(carryAnchor);
 
   return {
     root: base.root,
@@ -688,8 +854,34 @@ export function buildPlayerAvatarRig(contactShadowTex: THREE.CanvasTexture): Pla
     leftKnee: base.leftKnee,
     rightHip: base.rightHip,
     rightKnee: base.rightKnee,
+    rightHand: base.rightHand,
+    carryAnchor,
     walkPhase: 0,
+    model: null,
   };
+}
+
+/** Wear a verified GLB/VRM. The cable is held in its right-hand bone and the laptop between its hands. */
+export function attachPlayerModel(rig: PlayerAvatarRig, model: CharacterModelInstance) {
+  rig.bodyPivot.visible = false;
+  rig.root.add(model.root);
+  rig.model = model;
+  const hand = model.bones.rightHand!;
+  const grip = new THREE.Group();
+  grip.name = 'player_model_grip';
+  hand.add(grip);
+  rig.rightHand = grip;
+  rig.root.add(rig.carryAnchor);
+  playClip(model, 'idle');
+}
+
+const _handA = new THREE.Vector3();
+const _handB = new THREE.Vector3();
+
+export interface PlayerPose {
+  carryingLaptop: boolean;
+  holdingCable: boolean;
+  speed?: number;
 }
 
 export function updatePlayerAvatarRig(
@@ -698,40 +890,88 @@ export function updatePlayerAvatarRig(
   facingYaw: number,
   isMoving: boolean,
   dt: number,
-  elapsed: number
+  elapsed: number,
+  pose: PlayerPose = { carryingLaptop: false, holdingCable: false }
 ): void {
   const damp = 1 - Math.exp(-10 * dt);
+  const lerp = THREE.MathUtils.lerp;
   rig.root.position.set(pos.x, 0, pos.z);
   rig.root.rotation.y = lerpAngle(rig.root.rotation.y, facingYaw + Math.PI, damp);
 
-  if (isMoving) {
-    rig.walkPhase += dt * 8.6;
-    const swing = Math.sin(rig.walkPhase) * 0.48;
-    rig.bodyPivot.position.y = THREE.MathUtils.lerp(
-      rig.bodyPivot.position.y,
-      Math.abs(Math.sin(rig.walkPhase)) * 0.032,
-      damp
-    );
-    rig.leftHip.rotation.x = THREE.MathUtils.lerp(rig.leftHip.rotation.x, swing, damp);
-    rig.rightHip.rotation.x = THREE.MathUtils.lerp(rig.rightHip.rotation.x, -swing, damp);
-    rig.leftKnee.rotation.x = THREE.MathUtils.lerp(rig.leftKnee.rotation.x, Math.max(0, -swing * 0.9), damp);
-    rig.rightKnee.rotation.x = THREE.MathUtils.lerp(rig.rightKnee.rotation.x, Math.max(0, swing * 0.9), damp);
-    rig.leftShoulder.rotation.x = THREE.MathUtils.lerp(rig.leftShoulder.rotation.x, -swing * 0.65, damp);
-    rig.rightShoulder.rotation.x = THREE.MathUtils.lerp(rig.rightShoulder.rotation.x, swing * 0.65, damp);
-    rig.leftElbow.rotation.x = THREE.MathUtils.lerp(rig.leftElbow.rotation.x, -0.25, damp);
-    rig.rightElbow.rotation.x = THREE.MathUtils.lerp(rig.rightElbow.rotation.x, -0.25, damp);
-  } else {
-    rig.bodyPivot.position.y = THREE.MathUtils.lerp(rig.bodyPivot.position.y, 0, damp);
-    rig.leftHip.rotation.x = THREE.MathUtils.lerp(rig.leftHip.rotation.x, 0, damp);
-    rig.rightHip.rotation.x = THREE.MathUtils.lerp(rig.rightHip.rotation.x, 0, damp);
-    rig.leftKnee.rotation.x = THREE.MathUtils.lerp(rig.leftKnee.rotation.x, 0, damp);
-    rig.rightKnee.rotation.x = THREE.MathUtils.lerp(rig.rightKnee.rotation.x, 0, damp);
-    rig.leftShoulder.rotation.x = THREE.MathUtils.lerp(rig.leftShoulder.rotation.x, 0.04, damp);
-    rig.rightShoulder.rotation.x = THREE.MathUtils.lerp(rig.rightShoulder.rotation.x, 0.04, damp);
-    rig.leftElbow.rotation.x = THREE.MathUtils.lerp(rig.leftElbow.rotation.x, -0.1, damp);
-    rig.rightElbow.rotation.x = THREE.MathUtils.lerp(rig.rightElbow.rotation.x, -0.1, damp);
-  }
+  const swing = isMoving ? Math.sin((rig.walkPhase += dt * 8.6)) * 0.48 : 0;
+  rig.bodyPivot.position.y = lerp(rig.bodyPivot.position.y, isMoving ? Math.abs(swing / 0.48) * 0.032 : 0, damp);
+  rig.leftHip.rotation.x = lerp(rig.leftHip.rotation.x, swing, damp);
+  rig.rightHip.rotation.x = lerp(rig.rightHip.rotation.x, -swing, damp);
+  rig.leftKnee.rotation.x = lerp(rig.leftKnee.rotation.x, Math.max(0, -swing * 0.9), damp);
+  rig.rightKnee.rotation.x = lerp(rig.rightKnee.rotation.x, Math.max(0, swing * 0.9), damp);
+
+  // Arms: rig "left*" is the -X arm (anatomical right), rig "right*" the +X arm.
+  // Carrying: both upper arms slightly forward, forearms level, so the laptop rests on them.
+  const armTargets = pose.carryingLaptop
+    ? { a: -0.32, b: -0.32, ea: -1.22, eb: -1.22 }
+    : pose.holdingCable
+      ? { a: -0.55, b: isMoving ? swing * 0.65 : 0.04, ea: -0.75, eb: isMoving ? -0.25 : -0.1 }
+      : isMoving
+        ? { a: -swing * 0.65, b: swing * 0.65, ea: -0.25, eb: -0.25 }
+        : { a: 0.04, b: 0.04, ea: -0.1, eb: -0.1 };
+  rig.leftShoulder.rotation.x = lerp(rig.leftShoulder.rotation.x, armTargets.a, damp);
+  rig.rightShoulder.rotation.x = lerp(rig.rightShoulder.rotation.x, armTargets.b, damp);
+  rig.leftElbow.rotation.x = lerp(rig.leftElbow.rotation.x, armTargets.ea, damp);
+  rig.rightElbow.rotation.x = lerp(rig.rightElbow.rotation.x, armTargets.eb, damp);
+  // Tuck the arms in a touch while carrying so the forearms sit under the laptop edges.
+  const tuck = pose.carryingLaptop ? 0.06 : 0;
+  rig.leftShoulder.rotation.z = lerp(rig.leftShoulder.rotation.z, tuck, damp);
+  rig.rightShoulder.rotation.z = lerp(rig.rightShoulder.rotation.z, -tuck, damp);
 
   rig.torso.position.y = 0.94 + Math.sin(elapsed * 2.2) * 0.01;
+
+  if (rig.model) {
+    animateLocomotion(rig.model, pose.speed ?? (isMoving ? 1.05 : 0), dt, pose.carryingLaptop);
+    // Laptop rests between both hands of the carry clip.
+    rig.root.updateMatrixWorld(true);
+    rig.model.bones.leftHand!.getWorldPosition(_handA);
+    rig.model.bones.rightHand!.getWorldPosition(_handB);
+    rig.carryAnchor.position.copy(rig.root.worldToLocal(_handA.add(_handB).multiplyScalar(0.5)));
+    // The wrist origin is inside the hand; the underside rests on its upper surface.
+    rig.carryAnchor.position.y += 0.012;
+  }
 }
 
+/**
+ * First-person view of your own forearms holding the closed laptop flat. It sits in the lower
+ * middle of the view (above the HUD), drawn in its own pass after the office so it never clips
+ * into a wall or desk. The world-space laptop on the avatar's forearms stays the physical one.
+ */
+export function buildFirstPersonCarry(laptop: THREE.Object3D) {
+  const root = new THREE.Group();
+  root.name = 'first_person_carry';
+  const jacket = new THREE.MeshStandardMaterial({ color: PLAYER_APPEARANCE.jacketHex, roughness: 0.72, metalness: 0.05 });
+  const skin = new THREE.MeshStandardMaterial({ color: PLAYER_APPEARANCE.skinHex, roughness: 0.65, metalness: 0.02 });
+  // Camera space: -Z is forward, +Y up. Laptop 0.74 m ahead and 0.18 m below the eye, tipped toward you,
+  // so it fills the lower middle of the view above the chat bar at a natural size.
+  const hold = new THREE.Group();
+  hold.position.set(0, -0.18, -0.74);
+  hold.rotation.x = 0.32;
+  root.add(hold);
+  // Hinge toward you, as on the avatar's forearms.
+  laptop.position.set(0, 0.004, 0);
+  laptop.rotation.set(0, Math.PI, 0);
+  hold.add(laptop);
+  const geometries: THREE.BufferGeometry[] = [];
+  for (const side of [-1, 1]) {
+    // Forearms come in from below the view and run forward under the laptop's side edges.
+    const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.04, 0.42, 12), jacket);
+    forearm.rotation.x = Math.PI / 2;
+    forearm.position.set(side * 0.19, -0.035, 0.07);
+    hold.add(forearm);
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.036, 12, 10), skin);
+    hand.scale.set(0.95, 0.7, 1.25);
+    hand.position.set(side * 0.19, -0.022, -0.15);
+    hold.add(hand);
+    geometries.push(forearm.geometry, hand.geometry);
+  }
+  return {
+    root,
+    dispose() { jacket.dispose(); skin.dispose(); geometries.forEach(geometry => geometry.dispose()); },
+  };
+}

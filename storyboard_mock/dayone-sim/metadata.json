@@ -1,6 +1,5 @@
 {
   "name": "DayOne Sim",
   "description": "A realistic 3D voice-driven career simulation where students experience junior Sales Executive and Product Analyst roles with AI coworkers and live meeting pitches.",
-  "requestFramePermissions": ["microphone", "camera"],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "requestFramePermissions": ["microphone"]
 }

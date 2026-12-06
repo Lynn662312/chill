@@ -5,6 +5,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { chromium } from 'playwright';
 
+export function mockVoiceOutage(page) {
+  return page.route('**/api/speech/*', route => route.fulfill({ status: 503, contentType: 'application/json',
+    body: JSON.stringify({ error: 'Use browser speech for this line.' }) }));
+}
+
 function findLocalChromium() {
   const root = process.env.PLAYWRIGHT_BROWSERS_PATH || path.join(os.homedir(), 'AppData/Local/ms-playwright');
   if (!fs.existsSync(root)) return undefined;

@@ -27,8 +27,10 @@ import { MEETING_DEADLINE_SECONDS } from '../logic/simulationRules';
 import type { SimulationMemory } from '../types/simulation';
 
 interface AndroidPhoneProps {
+  paused?: boolean;
   memory: SimulationMemory;
   activeCallLabel: string | null;
+  typedCalls?: boolean;
   isCallerSpeaking: boolean;
   onPlaceCall: (number: string) => void;
   onHangUp: () => void;
@@ -70,8 +72,10 @@ const DIAL_KEYS = [
 ];
 
 export function AndroidPhone({
+  paused = false,
   memory,
   activeCallLabel,
+  typedCalls = false,
   isCallerSpeaking,
   onPlaceCall,
   onHangUp,
@@ -112,17 +116,18 @@ export function AndroidPhone({
   const [chromeTab, setChromeTab] = useState<'portal' | 'weather' | 'tips'>('portal');
 
   useEffect(() => {
-    if (!swRunning) return;
+    if (!swRunning || paused) return;
     const id = window.setInterval(() => setSwTenths((t) => t + 1), 100);
     return () => window.clearInterval(id);
-  }, [swRunning]);
+  }, [swRunning, paused]);
 
   const remainingMeetingSec = Math.max(0, MEETING_DEADLINE_SECONDS - memory.elapsedSeconds);
   const meetingMM = String(Math.floor(remainingMeetingSec / 60)).padStart(2, '0');
   const meetingSS = String(remainingMeetingSec % 60).padStart(2, '0');
 
   const clockLabel = useMemo(() => {
-    const baseMin = 9 * 60 + 5 + Math.floor(memory.elapsedSeconds / 60);
+    // The shift starts at 9:00, so the 20-minute meeting lands at 9:20 as every message says.
+    const baseMin = 9 * 60 + Math.floor(memory.elapsedSeconds / 60);
     const h = Math.floor(baseMin / 60);
     const m = String(baseMin % 60).padStart(2, '0');
     return `${h}:${m}`;
@@ -135,16 +140,16 @@ export function AndroidPhone({
         sender: 'them',
         text:
           memory.role === 'sales'
-            ? 'Hey! Welcome to Day 1 😄 Remember: phone calls are voice-only, and carry your laptop into the glass room when Boss Richard calls the meeting!'
-            : 'Hey! Welcome to Day 1 😄 Open client_requests.txt on your laptop, jot your plan in notes.txt, and bring your laptop to plug into HDMI for the pitch!',
-        time: '9:02 AM',
+            ? 'Morning, welcome on board. Use the mic on calls, or enable typing in Notes. Bring your laptop to the glass meeting room for the pitch at 9:20.'
+            : 'Morning, welcome on board. Alex left client_requests.txt on your laptop. Put your plan in notes.txt, then bring your laptop to the glass meeting room at 9:20.',
+        time: '8:58 AM',
       },
     ];
     if (memory.agencyDirectoryUnlocked) {
       elenaMsgs.push({
         id: 'e2',
         sender: 'them',
-        text: 'Nice work getting Batch 2 (#26–#50) from Apex Agency! Check your laptop directory.',
+        text: "Good, you got Batch 2 from Apex. It's in the phone list on your laptop now.",
         time: clockLabel,
       });
     }
@@ -152,12 +157,12 @@ export function AndroidPhone({
       elenaMsgs.push({
         id: 'e3',
         sender: 'them',
-        text: `Awesome! ${[
-          memory.walkInsBooked.bakery ? 'Bakery Auntie Mei Lin' : '',
-          memory.walkInsBooked.cafe ? 'Cafe Owner Marcus' : '',
+        text: `Nice one. ${[
+          memory.walkInsBooked.bakery ? 'Auntie Mei Lin from the bakery' : '',
+          memory.walkInsBooked.cafe ? 'Marcus from the cafe' : '',
         ]
           .filter(Boolean)
-          .join(' & ')} heading over to our office! Don't keep them waiting too long!`,
+          .join(' and ')} ${memory.walkInsBooked.bakery && memory.walkInsBooked.cafe ? 'are' : 'is'} coming over. Don't keep them waiting ah.`,
         time: clockLabel,
       });
     }
@@ -168,9 +173,9 @@ export function AndroidPhone({
         sender: 'them',
         text:
           memory.role === 'sales'
-            ? 'Bro good luck with Batch 1 😂 Half of those numbers just yell at me or stay totally silent.'
-            : 'Yo I dropped all 3 wild client requests into client_requests.txt on your laptop. Wait till you read about the fat cat Mochi and the 3-meter sofa lol.',
-        time: '9:04 AM',
+            ? "Good luck with Batch 1! Half of them won't pick up, and the other half will scold you."
+            : 'Put the 3 client requests in client_requests.txt on your laptop. Wait till you read about Mochi the cat and the 3-metre sofa haha.',
+        time: '8:59 AM',
       },
     ];
 
@@ -178,7 +183,7 @@ export function AndroidPhone({
       {
         id: 'b1',
         sender: 'them',
-        text: 'Meeting in the glass room in 20 mins. Bring your laptop and plug it into the HDMI cable on the conference table. Keep your pitch simple—no fancy buzzwords.',
+        text: 'Pitch meeting in the glass room in 20 minutes. Bring your laptop, the HDMI cable is on the table. Keep it simple, no buzzwords.',
         time: '9:00 AM',
       },
     ];
@@ -187,15 +192,15 @@ export function AndroidPhone({
       {
         id: 'm1',
         sender: 'them',
-        text: 'Have a great first day at work!! Remember to eat lunch and drink water ❤️',
+        text: 'All the best for your first day. Remember to eat lunch and drink water.',
         time: '8:45 AM',
       },
     ];
 
     return {
-      elena: { name: 'Manager Elena', role: 'Manager', messages: [...elenaMsgs, ...(customReplies.elena || [])] },
-      alex: { name: 'Sales Alex', role: 'Sales Colleague', messages: [...alexMsgs, ...(customReplies.alex || [])] },
-      boss: { name: 'Boss Richard', role: 'Boss', messages: [...bossMsgs, ...(customReplies.boss || [])] },
+      elena: { name: 'Elena', role: 'Manager', messages: [...elenaMsgs, ...(customReplies.elena || [])] },
+      alex: { name: 'Alex', role: 'Sales', messages: [...alexMsgs, ...(customReplies.alex || [])] },
+      boss: { name: 'Richard', role: 'Boss', messages: [...bossMsgs, ...(customReplies.boss || [])] },
       mom: { name: 'Mom', role: 'Family', messages: [...momMsgs, ...(customReplies.mom || [])] },
     };
   }, [
@@ -274,7 +279,7 @@ export function AndroidPhone({
 
   return (
     <aside
-      aria-label="Holdable Android Smartphone"
+      aria-label="Your phone"
       className="fixed left-5 bottom-24 z-35 w-[312px] h-[590px] max-h-[78vh] rounded-[36px] bg-[#0b0d10] p-[9px] border-2 border-[#353b45] shadow-[0_24px_60px_rgba(0,0,0,0.65)] flex flex-col select-none"
     >
       {/* Inner Android Display Bezel */}
@@ -336,10 +341,10 @@ export function AndroidPhone({
             <div className="h-full bg-gradient-to-b from-[#0f1d35] via-[#132645] to-[#0a1324] text-white flex flex-col items-center justify-between py-12 px-6">
               <div className="text-center space-y-1">
                 <p className="text-5xl font-light tracking-tight font-mono">{clockLabel}</p>
-                <p className="text-xs text-sky-200/80">Day 1 · CareerSim Office</p>
+                <p className="text-xs text-sky-200/80">Monday</p>
               </div>
               <div className="w-full rounded-2xl bg-white/10 border border-white/15 p-3 text-xs space-y-1">
-                <p className="font-semibold text-sky-200">Boss Richard · Meeting</p>
+                <p className="font-semibold text-sky-200">Calendar</p>
                 <p className="text-white/80">Pitch meeting starts in {meetingMM}:{meetingSS}</p>
               </div>
               <button
@@ -348,13 +353,13 @@ export function AndroidPhone({
                 className="px-5 py-2.5 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 text-xs font-semibold flex items-center gap-2 cursor-pointer"
               >
                 <Lock className="w-3.5 h-3.5" />
-                <span>Tap to Unlock</span>
+                <span>Unlock</span>
               </button>
             </div>
           ) : recentAppsOpen ? (
             <div className="p-4 space-y-3">
               <div className="flex items-center justify-between">
-                <p className="text-xs font-semibold">Recent Apps</p>
+                <p className="text-xs font-semibold">Recent apps</p>
                 <button
                   type="button"
                   onClick={() => {
@@ -391,15 +396,15 @@ export function AndroidPhone({
                 <div className="rounded-2xl bg-white/10 border border-white/15 p-3.5 flex items-center justify-between">
                   <div>
                     <p className="text-[10px] uppercase tracking-wider text-sky-200/80">
-                      Meeting Countdown
+                      Pitch meeting
                     </p>
                     <p className="font-mono text-2xl font-bold text-white">
                       {meetingMM}:{meetingSS}
                     </p>
                   </div>
                   <div className="text-right text-[10px] text-sky-200/85">
-                    <p>Glass Room</p>
-                    <p>{memory.laptopState === 'meeting_table' ? 'HDMI Ready' : 'Bring Laptop'}</p>
+                    <p>Glass meeting room</p>
+                    <p>{memory.laptopState === 'meeting_table' ? 'Laptop plugged in' : 'Bring your laptop'}</p>
                   </div>
                 </div>
 
@@ -410,7 +415,7 @@ export function AndroidPhone({
                   className="w-full px-3.5 py-2 rounded-full bg-white/12 hover:bg-white/20 border border-white/15 text-left text-xs text-white/75 flex items-center gap-2 cursor-pointer"
                 >
                   <Globe className="w-3.5 h-3.5 text-sky-300" />
-                  <span>Search CareerSim Intranet...</span>
+                  <span>Search</span>
                 </button>
               </div>
 
@@ -451,7 +456,7 @@ export function AndroidPhone({
                     key={item.id}
                     type="button"
                     onClick={() => setApp(item.id)}
-                    aria-label={`Android ${item.label}`}
+                    aria-label={item.label}
                     className="flex flex-col items-center gap-1 cursor-pointer"
                   >
                     <span
@@ -468,7 +473,7 @@ export function AndroidPhone({
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-bold">Phone</h3>
                 {airplaneMode && (
-                  <span className="text-[10px] text-amber-400 font-semibold">Airplane Mode ON</span>
+                  <span className="text-[10px] text-amber-400 font-semibold">Airplane mode</span>
                 )}
               </div>
 
@@ -480,11 +485,11 @@ export function AndroidPhone({
                   <div>
                     <p className="text-base font-bold">{activeCallLabel}</p>
                     <p className="text-xs text-emerald-400 mt-0.5">
-                      {isCallerSpeaking ? 'Speaking...' : 'Voice Call Active'}
+                      {isCallerSpeaking ? 'Speaking…' : 'On a call'}
                     </p>
                   </div>
                   <p className="text-[11px] text-amber-300 bg-amber-500/15 border border-amber-500/35 rounded-xl px-3 py-2">
-                    Phone calls are Voice Only — tap the bottom Mic button to speak!
+                    {typedCalls ? 'Speak or type in the talk bar.' : 'Voice only. Tap the mic to talk.'}
                   </p>
                   <button
                     type="button"
@@ -504,7 +509,7 @@ export function AndroidPhone({
                     onChange={(e) =>
                       setDialValue(e.target.value.replace(/[^0-9\-*#+\s]/g, '').slice(0, 15))
                     }
-                    placeholder="Enter number..."
+                    placeholder="Enter number"
                     className={`w-full rounded-xl border px-3 py-2 text-center font-mono text-lg tracking-widest focus:outline-none select-text ${cardSurface}`}
                   />
 
@@ -603,7 +608,7 @@ export function AndroidPhone({
                   value={chatDraft}
                   onChange={(e) => setChatDraft(e.target.value)}
                   disabled={airplaneMode}
-                  placeholder={airplaneMode ? 'Turn off Airplane Mode...' : 'Message...'}
+                  placeholder={airplaneMode ? 'Turn off airplane mode to send' : 'Message'}
                   className={`flex-1 rounded-full border px-3 py-1.5 text-xs focus:outline-none select-text ${cardSurface}`}
                 />
                 <button
@@ -619,20 +624,20 @@ export function AndroidPhone({
           ) : app === 'notes' ? (
             <div className="p-3.5 h-full flex flex-col space-y-2">
               <div className="flex items-center justify-between">
-                <h3 className="text-sm font-bold">Keep Notes</h3>
-                <span className="text-[10px] text-amber-400">Synced with PC notes.txt</span>
+                <h3 className="text-sm font-bold">Notes</h3>
+                <span className="text-[10px] text-amber-400">Same as notes.txt</span>
               </div>
               <textarea
-                aria-label="Android synced notes"
+                aria-label="Notes"
                 value={memory.notes}
                 onChange={(e) => onUpdateNotes(e.target.value)}
-                placeholder="Type notes on your phone—auto-saves straight to notes.txt on your Windows laptop..."
+                placeholder="Type a note"
                 className={`flex-1 w-full rounded-xl border p-3 text-xs leading-relaxed resize-none focus:outline-none select-text ${cardSurface}`}
               />
             </div>
           ) : app === 'contacts' ? (
             <div className="p-3.5 space-y-2.5">
-              <h3 className="text-sm font-bold">Company Contacts</h3>
+              <h3 className="text-sm font-bold">Contacts</h3>
               {[
                 { name: 'Boss Richard', role: 'Big Boss · Corner Office', ext: 'EXT 4001' },
                 { name: 'Manager Elena', role: 'Team Manager', ext: 'EXT 4005' },
@@ -652,7 +657,7 @@ export function AndroidPhone({
             </div>
           ) : app === 'clock' ? (
             <div className="p-4 space-y-4">
-              <h3 className="text-sm font-bold">Clock &amp; Timers</h3>
+              <h3 className="text-sm font-bold">Clock</h3>
               <div className={`p-4 rounded-2xl border text-center space-y-1 ${cardSurface}`}>
                 <p className="text-[10px] uppercase tracking-wider opacity-70">
                   Meeting Starts In
@@ -732,42 +737,42 @@ export function AndroidPhone({
               </div>
               {airplaneMode || (!wifiOn && !mobileDataOn) ? (
                 <div className={`p-4 rounded-xl border text-center space-y-1 ${cardSurface}`}>
-                  <p className="text-xs font-bold">You&apos;re Offline</p>
-                  <p className="text-[11px] opacity-70">Turn on Wi-Fi or 5G in Android Settings.</p>
+                  <p className="text-xs font-bold">You&apos;re offline</p>
+                  <p className="text-[11px] opacity-70">Turn on Wi-Fi or mobile data in Settings.</p>
                 </div>
               ) : chromeTab === 'portal' ? (
                 <div className={`p-3.5 rounded-xl border space-y-2 text-xs ${cardSurface}`}>
-                  <p className="font-bold text-sky-400">intranet.careersim.corp</p>
+                  <p className="font-bold text-sky-400">CareerSim Intranet</p>
                   <p className="opacity-85">
-                    Welcome, New Intern! Today&apos;s pitch meeting with Boss Richard &amp; Manager Elena is in the left glass room.
+                    Pitch meeting with Richard and Elena at 9:20, glass meeting room.
                   </p>
                   <p className="opacity-75">
-                    Remember to bring your laptop and plug it into the HDMI cable on the conference table.
+                    Bring your laptop. The HDMI cable is already on the table.
                   </p>
                 </div>
               ) : chromeTab === 'weather' ? (
                 <div className={`p-3.5 rounded-xl border space-y-1 text-xs ${cardSurface}`}>
                   <p className="font-bold">Kuala Lumpur · 31°C</p>
-                  <p className="opacity-75">Partly Sunny · Great day for iced coffee &amp; durian puffs!</p>
+                  <p className="opacity-75">Partly cloudy, chance of rain after 4 PM</p>
                 </div>
               ) : (
                 <div className={`p-3.5 rounded-xl border space-y-1.5 text-xs ${cardSurface}`}>
-                  <p className="font-bold">Quick Intern Tips</p>
-                  <p className="opacity-80">1. Keep talk plain &amp; human—no big jargon.</p>
-                  <p className="opacity-80">2. Don&apos;t leave walk-in guests waiting!</p>
-                  <p className="opacity-80">3. Carry laptop -&gt; plug HDMI in Meeting Room.</p>
+                  <p className="font-bold">First-day tips</p>
+                  <p className="opacity-80">1. Talk plainly. Skip the jargon.</p>
+                  <p className="opacity-80">2. Don&apos;t keep visitors waiting.</p>
+                  <p className="opacity-80">3. Bring your laptop to the meeting and plug in the HDMI cable.</p>
                 </div>
               )}
             </div>
           ) : (
             <div className="p-3.5 space-y-2">
-              <h3 className="text-sm font-bold mb-1">Android Settings</h3>
+              <h3 className="text-sm font-bold mb-1">Settings</h3>
               {[
-                { label: 'Dark Theme', val: darkTheme, toggle: () => setDarkTheme((v) => !v) },
-                { label: 'Wi-Fi (CareerSim-Corp-5G)', val: wifiOn && !airplaneMode, toggle: () => setWifiOn((v) => !v) },
-                { label: '5G Mobile Data', val: mobileDataOn && !airplaneMode, toggle: () => setMobileDataOn((v) => !v) },
-                { label: 'Airplane Mode', val: airplaneMode, toggle: () => setAirplaneMode((v) => !v) },
-                { label: 'Do Not Disturb', val: dndOn, toggle: () => setDndOn((v) => !v) },
+                { label: 'Dark theme', val: darkTheme, toggle: () => setDarkTheme((v) => !v) },
+                { label: 'Wi-Fi', val: wifiOn && !airplaneMode, toggle: () => setWifiOn((v) => !v) },
+                { label: 'Mobile data', val: mobileDataOn && !airplaneMode, toggle: () => setMobileDataOn((v) => !v) },
+                { label: 'Airplane mode', val: airplaneMode, toggle: () => setAirplaneMode((v) => !v) },
+                { label: 'Do not disturb', val: dndOn, toggle: () => setDndOn((v) => !v) },
               ].map((row) => (
                 <button
                   key={row.label}
@@ -790,11 +795,11 @@ export function AndroidPhone({
                 onClick={() => setLocked(true)}
                 className="w-full mt-2 py-2 rounded-xl bg-amber-600/20 border border-amber-500/40 text-amber-300 text-xs font-semibold cursor-pointer"
               >
-                Lock Screen
+                Lock
               </button>
               <div className={`p-2.5 rounded-xl border text-[10px] opacity-75 space-y-0.5 ${cardSurface}`}>
-                <p className="font-semibold">Android 15 · CareerSim Pixel Work</p>
-                <p>MDM Sync: Active · notes.txt Linked</p>
+                <p className="font-semibold">Android 15</p>
+                <p>Work profile · Notes sync on</p>
               </div>
             </div>
           )}
@@ -804,7 +809,7 @@ export function AndroidPhone({
         <div className="h-10 bg-black/35 border-t border-white/10 flex items-center justify-around shrink-0">
           <button
             type="button"
-            aria-label="Android Back"
+            aria-label="Back"
             onClick={() => {
               if (recentAppsOpen) setRecentAppsOpen(false);
               else if (app !== 'home') setApp('home');
@@ -815,7 +820,7 @@ export function AndroidPhone({
           </button>
           <button
             type="button"
-            aria-label="Android Home"
+            aria-label="Home"
             onClick={() => {
               setRecentAppsOpen(false);
               setLocked(false);
@@ -827,7 +832,7 @@ export function AndroidPhone({
           </button>
           <button
             type="button"
-            aria-label="Android Recents"
+            aria-label="Recent apps"
             onClick={() => setRecentAppsOpen((v) => !v)}
             className="p-2 opacity-75 hover:opacity-100 cursor-pointer"
           >

@@ -42,6 +42,7 @@ export function CareerSelect({ onSelectRole }: CareerSelectProps) {
             Become a Product Analyst
           </button>
         </div>
+
       </div>
     </main>
   );
