@@ -1,0 +1,201 @@
+.doctor-module {
+  --bg: rgba(28, 25, 23, .90);
+  --line: rgba(255,255,255,.16);
+  --text: #f5f5f4;
+  --muted: #a8a29e;
+  --accent: #fbbf24;
+  --blue: #7dd3fc;
+  --bad: #f87171;
+  color: var(--text);
+  font-family: var(--font-sans);
+  position: fixed; inset: 0; background: #e7e5e4; overflow: hidden;
+  button { cursor: pointer; }
+  button:focus-visible { outline: 2px solid #fcd34d; outline-offset: 3px; }
+kbd { font: 600 11px ui-monospace, monospace; padding: 1px 5px; border: 1px solid var(--line); border-radius: 4px; background: rgba(255,255,255,0.06); }
+
+.panel { position: absolute; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; backdrop-filter: blur(8px); }
+.bar { height: 6px; border-radius: 3px; background: rgba(255,255,255,0.08); overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--accent); transition: width 0.15s; }
+
+/* Step prompt */
+.step { top: 16px; left: 16px; width: 340px; padding: 14px 16px; }
+.step-head { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; }
+.clock { font-variant-numeric: tabular-nums; }
+.step h2 { margin: 6px 0 4px; font-size: 20px; }
+.step h2 small { color: var(--muted); font-weight: 400; margin-left: 6px; }
+.step p { margin: 0 0 10px; font-size: 14px; line-height: 1.45; }
+.step .hint { color: var(--blue); font-size: 13px; }
+.steps { display: flex; flex-wrap: wrap; gap: 4px; padding: 0; margin: 12px 0 8px; list-style: none; font-size: 12px; }
+.steps li { padding: 2px 7px; border-radius: 10px; background: rgba(255,255,255,0.06); color: var(--muted); }
+.steps li.done { color: var(--accent); }
+.steps li.now { background: var(--accent); color: #1c1917; font-weight: 600; }
+.score { font-size: 13px; color: var(--muted); }
+.score b { color: var(--text); }
+
+/* Monitor */
+.monitor { top: 16px; right: 16px; padding: 10px; width: 322px; background: rgba(3, 8, 8, 0.9); }
+.monitor canvas { display: block; border-radius: 6px; }
+.vitals { display: flex; justify-content: space-between; margin: 8px 2px; }
+.vital span { display: block; font-size: 11px; color: var(--muted); }
+.vital b { font: 600 26px ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+.vital.hr b { color: #38f28c; }
+.vital.bp b { color: #f2e14c; }
+.vital.spo2 b { color: #4cd3f2; }
+.vital.alarm b { color: var(--bad); animation: doctor-blink 0.6s steps(2) infinite; }
+
+.blood span { font-size: 12px; color: var(--muted); display: block; margin-bottom: 4px; }
+
+/* Toolbar */
+.toolbar { left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; gap: 6px; padding: 8px; align-items: stretch; }
+.toolbar > button { display: flex; flex-direction: column; align-items: center; gap: 3px; width: 92px; padding: 8px 4px; border-radius: 8px; border: 1px solid transparent; background: rgba(255,255,255,0.04); }
+.toolbar > button span { font-size: 12px; }
+.toolbar > button small { font-size: 11px; color: var(--muted); }
+.toolbar > button:hover { background: rgba(255,255,255,0.1); }
+.toolbar > button.suggested { border-color: var(--blue); box-shadow: 0 0 12px rgba(74,163,255,0.35); }
+.toolbar > button.active { background: var(--accent); color: #1c1917; border-color: var(--accent); }
+.toolbar > button.active small { color: #292524; }
+.toggles { display: flex; flex-direction: column; gap: 4px; margin-left: 6px; }
+.toggles button { flex: 1; font-size: 11px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line); background: transparent; color: var(--muted); }
+
+/* Toast */
+.toast { position: absolute; top: 18%; left: 50%; transform: translateX(-50%); padding: 10px 18px; border-radius: 999px; font-size: 15px; font-weight: 600; pointer-events: none; animation: doctor-pop 0.25s ease-out; }
+.toast.good { background: var(--accent); color: #1c1917; }
+.toast.bad { background: var(--bad); color: #fff; }
+.toast.info { background: rgba(20, 40, 60, 0.9); border: 1px solid var(--blue); }
+
+
+/* Menu / results */
+.overlay { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(5, 10, 12, 0.55); }
+.overlay.menu { justify-items: start; padding-left: 6vw; background: linear-gradient(to right, rgba(5, 10, 12, 0.7), rgba(5, 10, 12, 0) 65%); }
+.overlay.dim { background: rgba(5, 10, 12, 0.35); }
+.card { width: min(520px, 92vw); max-height: 92vh; overflow: auto; padding: 28px 32px; border-radius: 16px; background: rgba(12, 22, 24, 0.94); border: 1px solid var(--line); }
+.eyebrow { margin: 0; color: var(--accent); font-size: 12px; text-transform: uppercase; letter-spacing: 0.12em; }
+.card h1 { margin: 6px 0 0; font-size: 34px; }
+.sub { margin: 2px 0 16px; color: var(--muted); }
+.case { padding: 12px 14px; border-radius: 10px; background: rgba(255,255,255,0.04); font-size: 14px; }
+.case p { margin: 4px 0; }
+.plan { font-size: 14px; color: var(--muted); columns: 2; padding-left: 20px; }
+.plan small { opacity: 0.7; }
+.controls { font-size: 13px; color: var(--muted); line-height: 1.5; }
+.row { display: flex; gap: 8px; margin-top: 18px; }
+.card button { padding: 10px 18px; border-radius: 10px; border: 1px solid var(--line); background: rgba(255,255,255,0.06); }
+.card button.primary { background: var(--accent); color: #1c1917; border-color: var(--accent); font-weight: 700; }
+.card > button.primary { width: 100%; margin-top: 8px; font-size: 16px; }
+.disclaimer { text-align: center; font-size: 11px; color: var(--muted); margin: 10px 0 0; }
+.grade { font: 800 84px/1 var(--font-display); margin: 8px 0 12px; }
+.g-S { color: #ffd34d; } .g-A { color: var(--accent); } .g-B { color: var(--blue); } .g-C { color: #c9a26b; } .g-F { color: var(--bad); }
+.breakdown { width: 100%; border-collapse: collapse; font-size: 14px; }
+.breakdown td { padding: 6px 0; border-bottom: 1px solid var(--line); }
+.breakdown td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.breakdown .total td { font-weight: 700; font-size: 16px; border: none; }
+.mistakes h3 { font-size: 14px; margin: 18px 0 6px; }
+.mistakes ul { list-style: none; padding: 0; margin: 0; font-size: 13px; max-height: 160px; overflow: auto; }
+.mistakes li { padding: 3px 0; color: var(--muted); }
+.mistakes li span { font-variant-numeric: tabular-nums; margin-right: 6px; }
+.mistakes li b { color: var(--bad); float: right; }
+
+/* Hospital (first page) */
+.hospital, .hospital-stage { position: absolute; inset: 0; }
+.objectives { top: 64px; right: 16px; width: 330px; padding: 14px 16px; z-index: 5; }
+.objectives h3 { margin: 4px 0 8px; font-size: 16px; }
+.objectives ul { list-style: none; padding: 0; margin: 0; font-size: 14px; line-height: 1.4; }
+.objectives li { display: flex; gap: 8px; padding: 3px 0; }
+.objectives li span { color: var(--muted); width: 14px; flex: none; }
+.objectives li.done { color: var(--muted); text-decoration: line-through; }
+.objectives li.done span { color: var(--accent); }
+.objectives .keys { margin: 10px 0 0; font-size: 12px; color: var(--muted); }
+.dialog { position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); width: min(720px, 92vw); z-index: 20; cursor: pointer;
+  padding: 16px 20px; border-radius: 14px; background: rgba(10, 20, 22, 0.94); border: 1px solid var(--line); animation: doctor-pop 0.2s ease-out; }
+.dialog .who { display: flex; align-items: baseline; gap: 10px; margin-bottom: 6px; }
+.dialog .who b { color: var(--accent); font-size: 16px; }
+.dialog .who span { color: var(--muted); font-size: 13px; }
+.dialog p { margin: 6px 0; font-size: 15px; line-height: 1.5; }
+.dialog small { color: var(--muted); font-size: 11px; }
+.hospital .overlay { z-index: 30; }
+.card.scrub ol { padding-left: 20px; font-size: 15px; line-height: 1.8; color: var(--muted); }
+.card.scrub li.done { color: var(--accent); }
+.card.scrub li.now { color: var(--text); font-weight: 600; }
+.row .grow { flex: 1; }
+
+}
+
+/* CareerSim's stone panels, amber accents, compact navigation and scrollable modals. */
+.doctor-module {
+  .doctor-content, .surgery-stage { position: absolute; inset: 0; }
+  &.holding .surgery-stage canvas { cursor: crosshair; }
+  .doctor-nav { position: absolute; top: 16px; left: 16px; right: 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; z-index: 40; pointer-events: none; }
+  .doctor-nav > span, .doctor-nav button { pointer-events: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); padding: 10px 14px; box-shadow: 0 10px 15px -3px #0003; }
+  .doctor-nav > span { font-size: 20px; line-height: 20px; font-weight: 700; letter-spacing: .04em; }
+  .doctor-nav small { font: 500 11px var(--font-sans); margin-left: 12px; color: #d6d3d1; letter-spacing: normal; }
+  .doctor-nav button { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; }
+  .doctor-nav svg { color: var(--accent); }
+  .panel { box-shadow: 0 10px 15px -3px #0003; }
+  .step, .monitor { top: 76px; }
+  .objectives { top: 76px; left: 16px; right: auto; width: 310px; }
+  .objectives h3 { font-size: 14px; font-weight: 700; }
+  .objectives li { font-size: 12px; }
+  .step h2 { font-size: 18px; font-weight: 700; }
+  .step h2 small { font-size: 13px; }
+  .step p { font-size: 12px; }
+  .step { width: 300px; }
+  .step .hint { font-size: 11px; }
+  .toolbar { max-width: calc(100% - 24px); overflow-x: auto; }
+  .toolbar > button { flex-shrink: 0; width: 82px; }
+  .toolbar > button.suggested { box-shadow: none; border-color: var(--accent); }
+  .toolbar > button.active { font-weight: 700; }
+  .toggles { min-width: 90px; }
+  .toast { top: 56%; z-index: 15; max-width: 90%; text-align: center; font-size: 13px; }
+  .toast.info { background: var(--bg); }
+  .overlay { z-index: 50; padding: 16px; background: #0007; }
+  .card { background: #1c1917; box-shadow: 0 25px 50px -12px #0006; max-height: calc(100dvh - 32px); }
+  .card h1 { font-family: var(--font-display); font-weight: 700; }
+  .card h2 { font-size: 24px; font-weight: 700; }
+  .card .row { flex-wrap: wrap; }
+  .card button:hover { filter: brightness(1.1); }
+  .plan { margin: 16px 0; list-style: decimal; line-height: 1.7; }
+  .card.scrub ol { list-style: decimal; }
+  .dialog { background: #1c1917f5; box-shadow: 0 25px 50px -12px #0006; max-height: calc(100dvh - 100px); overflow-y: auto; }
+  .dialog button { margin-top: 10px; background: #ffffff12; border: 1px solid var(--line); padding: 7px 12px; border-radius: 8px; font-size: 12px; }
+  .hospital .cs-office { font-family: var(--font-sans); }
+  .hospital .cs-prompt { background: var(--bg); border-radius: 8px; border: 1px solid var(--line); max-width: 95%; white-space: normal; font-size: 12px; }
+  .hospital .cs-key { background: var(--accent); }
+  .hospital-status { position: absolute; inset: 0; display: grid; place-content: center; gap: 12px; background: #1c1917ed; z-index: 35; text-align: center; padding: 24px; }
+  .hospital-status button { padding: 10px; border: 1px solid var(--line); border-radius: 8px; }
+  .hospital-actions { display: flex; gap: 6px; margin-top: 10px; }
+  .hospital-actions button { font-size: 11px; border-radius: 6px; border: 1px solid var(--line); padding: 6px 8px; background: #ffffff0a; }
+  .monitor canvas { width: 100%; height: auto; }
+  @media (max-width: 900px) {
+    .monitor { width: 235px; }
+    .vital b { font-size: 19px; }
+    .step { width: 260px; }
+  }
+  @media (max-width: 600px) {
+    .doctor-nav { top: 8px; left: 8px; right: 8px; }
+    .doctor-nav > span { font-size: 17px; padding: 9px; }
+    .doctor-nav small { margin-left: 6px; font-size: 10px; }
+    .doctor-nav button { padding: 9px; }
+    .objectives { top: 58px; left: 8px; width: min(290px, calc(100% - 16px)); padding: 10px 12px; }
+    .step { top: 58px; left: 8px; width: calc(100% - 16px); padding: 9px 12px; }
+    .step h2 { margin: 4px 0; font-size: 16px; }
+    .step p { margin-bottom: 6px; }
+    .steps { display: none; }
+    .step .score { margin-top: 4px; font-size: 11px; }
+    .monitor { top: auto; bottom: 112px; right: 8px; width: 220px; padding: 7px 10px; }
+    .monitor canvas { display: none; }
+    .monitor .vitals { margin: 2px 0; }
+    .blood span { font-size: 10px; }
+    .toolbar { bottom: 8px; padding: 6px; gap: 4px; width: calc(100% - 16px); max-width: none; }
+    .toolbar > button { width: 72px; padding: 6px 2px; }
+    .toolbar > button span { font-size: 10px; }
+    .toolbar > button small { font-size: 10px; }
+    .card { padding: 20px; }
+    .dialog { bottom: 16px; padding: 14px; }
+    .dialog p { font-size: 13px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
+}
+
+@keyframes doctor-blink { 50% { opacity: 0.35; } }
+@keyframes doctor-pop { from { transform: translate(-50%, -8px); opacity: 0; } }

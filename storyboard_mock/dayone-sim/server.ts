@@ -19,11 +19,12 @@ export async function createSimulationApp(options: ApiOptions & { serveFrontend?
     res.status(error.status === 413 ? 413 : 400).json({ error: 'Invalid JSON request.' });
   });
   if (options.serveFrontend === false) return app;
-  const missingModel = /^\/(?:models|characters)\/.*\.(?:glb|vrm|vrma)$/i;
+  const missingModel = /^\/(?:models|characters|doctor\/models)\/.*\.(?:glb|vrm|vrma)$/i;
 
   if (!(options.production ?? (process.env.NODE_ENV === 'production'))) {
     app.use('/models', express.static(path.resolve(__dirname, '../../background/public/models')));
     app.use('/models', express.static(path.resolve(__dirname, 'public/models')));
+    app.use('/doctor/models', express.static(path.resolve(__dirname, 'public/doctor/models')));
     app.use('/characters', express.static(path.resolve(__dirname, 'public/characters')));
     app.get(missingModel, (_req, res) => res.sendStatus(404));
     const { createServer: createViteServer } = await import('vite');

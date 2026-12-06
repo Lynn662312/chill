@@ -6,6 +6,7 @@ import { createSimulationApp } from '../server.ts';
 
 const scripts = {
   state: './browser-playthrough.mjs',
+  doctor: './doctor-browser.mjs',
   playthrough: '../../../background/tools/dayone-playthrough.mjs',
   scene: './scene-audit.mjs',
 };

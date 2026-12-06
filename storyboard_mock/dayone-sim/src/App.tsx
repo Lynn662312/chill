@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ModuleBoundary } from './components/ModuleBoundary';
 import {
   AlertTriangle,
   Eye,
@@ -90,12 +91,28 @@ function createInitialDirectives(role: RoleType): Record<SceneCharacterId, Scene
   };
 }
 
+const DoctorModule = lazy(() => import('./doctor/DoctorModule'));
+
 export default function App() {
+  const [doctor, setDoctor] = useState(() => {
+    const query = new URLSearchParams(window.location.search);
+    return query.get('autostart') === '1' && query.get('role') === 'doctor';
+  });
+  return doctor ? (
+    <ModuleBoundary onExit={() => setDoctor(false)}>
+      <Suspense fallback={<div role="status" className="fixed inset-0 grid place-items-center bg-stone-900 text-stone-100">Preparing your hospital shift…</div>}>
+        <DoctorModule onExit={() => setDoctor(false)} />
+      </Suspense>
+    </ModuleBoundary>
+  ) : <OfficeApp onSelectDoctor={() => setDoctor(true)} />;
+}
+
+function OfficeApp({ onSelectDoctor }: { onSelectDoctor: () => void }) {
   // Support ?autostart=1&role=sales|analyst for direct entry
   const initialQuery = useMemo(() => {
     if (typeof window === 'undefined') return { autostart: false, role: 'sales' as RoleType };
     const params = new URLSearchParams(window.location.search);
-    const autostart = params.get('autostart') === '1';
+    const autostart = params.get('autostart') === '1' && params.get('role') !== 'doctor';
     const roleParam = params.get('role') === 'analyst' ? 'analyst' : 'sales';
     return { autostart, role: roleParam as RoleType };
   }, []);
@@ -1456,8 +1473,8 @@ export default function App() {
         onHdmiDropped={handleHdmiDropped}
       />
 
-      {/* Semi-Transparent Start Screen Overlay ("CAREER SIM" + 2 Buttons) */}
-      {phase === 'select' && <CareerSelect onSelectRole={startRole} />}
+      {/* Existing career chooser, with the hospital loaded only when selected. */}
+      {phase === 'select' && <CareerSelect onSelectRole={startRole} onSelectDoctor={onSelectDoctor} />}
 
       {/* Top-Right Controls: Controls Manual (?), Pause/Settings, 1st/3rd View, End Day */}
       {phase === 'office' && (
