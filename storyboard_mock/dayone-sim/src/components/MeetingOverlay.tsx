@@ -4,6 +4,7 @@ import {
   CameraOff,
   ChevronLeft,
   ChevronRight,
+  FileText,
   Laptop,
   Mic,
   MicOff,
@@ -26,11 +27,14 @@ interface MeetingOverlayProps {
   pitchStarted: boolean;
   onStartPitch: () => void;
   isListening: boolean;
+  isTranscribing?: boolean;
   onToggleMic: () => void;
   liveTranscriptPreview: string;
   collectedWordsCount: number;
   isProcessing: boolean;
   onSendTypedPitch: (text: string) => void;
+  notesOpen: boolean;
+  onToggleNotes: () => void;
   // True once there is enough pitch to score; only changes the hint text.
   canGenerateResults: boolean;
 }
@@ -47,11 +51,14 @@ export function MeetingOverlay({
   pitchStarted,
   onStartPitch,
   isListening,
+  isTranscribing = false,
   onToggleMic,
   liveTranscriptPreview,
   collectedWordsCount,
   isProcessing,
   onSendTypedPitch,
+  notesOpen,
+  onToggleNotes,
   canGenerateResults,
 }: MeetingOverlayProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -231,7 +238,7 @@ export function MeetingOverlay({
             <button
               type="button"
               onClick={onToggleMic}
-              disabled={isProcessing || !laptopConnected}
+              disabled={isProcessing || isTranscribing || !laptopConnected}
               className={`px-4 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 whitespace-nowrap cursor-pointer transition-colors disabled:opacity-45 ${
                 isListening
                   ? 'bg-red-600 hover:bg-red-500 text-white'
@@ -239,7 +246,7 @@ export function MeetingOverlay({
               }`}
             >
               {isListening ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
-              <span>{isListening ? 'Done speaking' : 'Speak'}</span>
+              <span>{isTranscribing ? 'Transcribing…' : isListening ? 'Done speaking' : 'Speak'}</span>
             </button>
           )}
 
@@ -261,6 +268,22 @@ export function MeetingOverlay({
               </button>
             </>
           )}
+
+          <button
+            type="button"
+            onClick={onToggleNotes}
+            aria-label="Toggle meeting notes"
+            aria-pressed={notesOpen}
+            title="Notes (same as notes.txt on your laptop)"
+            className={`px-3 py-2 rounded-lg text-xs font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
+              notesOpen
+                ? 'bg-amber-400 text-stone-950 font-semibold'
+                : 'bg-stone-800 hover:bg-stone-700 text-stone-200'
+            }`}
+          >
+            <FileText className="w-3.5 h-3.5" />
+            <span>Notes</span>
+          </button>
 
         </div>
 

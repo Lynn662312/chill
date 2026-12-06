@@ -12,7 +12,7 @@ const __dirname = path.dirname(__filename);
 export async function createSimulationApp(options: ApiOptions & { serveFrontend?: boolean; production?: boolean; httpServer?: Server } = {}) {
   const app = express();
   app.disable('x-powered-by');
-  app.use(express.json({ limit: '2mb' }));
+  app.use(express.json({ limit: '8mb' }));
   app.use('/api', simulationApi(options));
   app.use((error: any, _req: express.Request, res: express.Response, next: express.NextFunction) => {
     if (!error) return next();

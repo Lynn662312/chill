@@ -557,7 +557,7 @@ export function OfficeViewport({
     };
 
     const onPointerDown = (e: PointerEvent) => {
-      if (controlsLockedRef.current) return;
+      if (e.target !== renderer.domElement || controlsLockedRef.current) return;
       dragging = true;
       dragMoved = false;
       pressX = dragStartX = e.clientX;
@@ -605,7 +605,7 @@ export function OfficeViewport({
       if (!dragging) return;
       const wasDrag = dragMoved;
       dragging = false;
-      if (wasDrag || controlsLockedRef.current) return;
+      if (wasDrag || controlsLockedRef.current || e.target !== renderer.domElement) return;
 
       const hit = pickAt(e.clientX, e.clientY);
       if (!hit) return;

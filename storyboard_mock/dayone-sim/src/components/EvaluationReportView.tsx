@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { ArrowLeft, ArrowRight, RotateCcw } from 'lucide-react';
 import type { EvaluationReport, RoleType, SimulationMemory } from '../types/simulation';
 import { LearningJournal } from './LearningJournal';
@@ -29,8 +30,15 @@ export function EvaluationReportView({
     { label: 'Composure', value: report.breakdown.composureUnderPressure },
   ];
 
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [report, role]);
+
   return (
-    <main className="h-screen w-full bg-stone-100 text-stone-900 overflow-y-auto overscroll-contain px-6 py-10 md:px-12">
+    <main
+      data-testid="evaluation-report"
+      className="min-h-screen w-full bg-stone-100 text-stone-900 px-6 py-10 pb-20 md:px-12 select-text"
+    >
       <div className="max-w-3xl mx-auto space-y-8">
         <header className="flex items-center justify-between border-b border-stone-200 pb-4">
           <span className="text-base font-bold tracking-tight text-stone-900">CareerSim</span>

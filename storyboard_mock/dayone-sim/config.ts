@@ -6,9 +6,17 @@ export const serverEnvPath = fileURLToPath(new URL('./.env', import.meta.url));
 const localValues = config({ path: serverEnvPath, quiet: true }).parsed ?? {};
 
 // Existing installations may still have the retired voice key. Enable live speech only
-// when the owner confirms rotation alongside the replacement in this server's own file.
-export function localSpeechConfig(values: Record<string, string | undefined> = localValues) {
-  return { ELEVENLABS_API_KEY: values.ELEVENLABS_KEY_ROTATED?.trim() === 'true' ? values.ELEVENLABS_API_KEY?.trim() : undefined };
+// when the owner confirms rotation alongside the replacement in this server's own file
+// (or in production host env vars when no local .env file exists on disk).
+export function localSpeechConfig(values?: Record<string, string | undefined>) {
+  const source =
+    values ??
+    (Object.keys(localValues).length > 0
+      ? localValues
+      : process.env.RENDER || process.env.NODE_ENV === 'production'
+        ? process.env
+        : {});
+  return { ELEVENLABS_API_KEY: source.ELEVENLABS_KEY_ROTATED?.trim() === 'true' ? source.ELEVENLABS_API_KEY?.trim() : undefined };
 }
 
 export function providerHealth(env: NodeJS.ProcessEnv = process.env, speech = localSpeechConfig()) {

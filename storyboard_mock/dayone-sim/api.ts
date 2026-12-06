@@ -1,3 +1,4 @@
+import { GoogleGenAI } from '@google/genai';
 import { Router, type Response } from 'express';
 import { localSpeechConfig, providerHealth } from './config.ts';
 import { createAIProvider, providerFailureReason, type AIProvider, type StructuredRequest } from './providers.ts';
@@ -41,6 +42,91 @@ export function simulationApi(options: ApiOptions = {}) {
   }
   router.get('/health', (_req, res) => res.json(providerHealth(env, speech)));
   router.get('/speech/:audioId', (req, res) => audio.play(req, res));
+
+  router.post('/stt', async (req, res) => {
+    const { audioBase64, mimeType } = req.body ?? {};
+    if (typeof audioBase64 !== 'string' || !audioBase64.trim()) {
+      return res.status(400).json({ error: 'Audio payload is required.' });
+    }
+    const cleanBase64 = audioBase64.replace(/^data:[^;]+;base64,/, '').trim();
+    const audioBuffer = Buffer.from(cleanBase64, 'base64');
+    if (audioBuffer.length === 0) {
+      return res.status(400).json({ error: 'Recorded audio was empty.' });
+    }
+    if (audioBuffer.length > 7 * 1024 * 1024) {
+      return res.status(413).json({ error: 'Recorded audio is too long. Please keep each turn under ~60 seconds.' });
+    }
+    const safeMime =
+      typeof mimeType === 'string' && /^audio\/[a-z0-9.+-]+$/i.test(mimeType.split(';')[0].trim())
+        ? mimeType.split(';')[0].trim().toLowerCase()
+        : 'audio/webm';
+
+    const providerPref = env.AI_PROVIDER?.trim().toLowerCase() || 'gemini';
+    const openaiKey = env.OPENAI_API_KEY?.trim();
+    const geminiKey = env.GEMINI_API_KEY?.trim();
+
+    if (!openaiKey && !geminiKey) {
+      return res.status(503).json({
+        error: 'Server voice transcription is not configured. Please allow mic permissions in browser settings or type instead.',
+      });
+    }
+
+    const transcribeWithOpenAI = async (): Promise<string> => {
+      const ext = safeMime.includes('mp4') ? 'm4a' : safeMime.includes('ogg') ? 'ogg' : safeMime.includes('wav') ? 'wav' : 'webm';
+      const form = new FormData();
+      form.append('file', new Blob([audioBuffer], { type: safeMime }), `speech.${ext}`);
+      form.append('model', env.OPENAI_STT_MODEL?.trim() || 'whisper-1');
+      form.append('language', 'en');
+      const r = await fetch('https://api.openai.com/v1/audio/transcriptions', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${openaiKey}` },
+        body: form,
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!r.ok) {
+        await r.body?.cancel();
+        throw Object.assign(new Error(`OpenAI STT HTTP ${r.status}`), { status: r.status });
+      }
+      const data = (await r.json()) as { text?: string };
+      return (data.text || '').trim();
+    };
+
+    const transcribeWithGemini = async (): Promise<string> => {
+      const client = new GoogleGenAI({ apiKey: geminiKey!, vertexai: false });
+      const result = await client.models.generateContent({
+        model: env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite',
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                text: "Transcribe the user's spoken words accurately in English plain text. Return ONLY the transcript text with no quotes, timestamps, or labels. If there is only silence or background noise, return an empty string.",
+              },
+              { inlineData: { mimeType: safeMime, data: cleanBase64 } },
+            ],
+          },
+        ],
+        config: { httpOptions: { timeout: 15000, retryOptions: { attempts: 1 } } },
+      });
+      return (result.text || '').trim().replace(/^["']|["']$/g, '').trim();
+    };
+
+    try {
+      let text = '';
+      if (providerPref === 'openai' && openaiKey) {
+        text = await transcribeWithOpenAI();
+      } else if (geminiKey) {
+        text = await transcribeWithGemini();
+      } else if (openaiKey) {
+        text = await transcribeWithOpenAI();
+      }
+      return res.json({ text });
+    } catch (error) {
+      if (res.destroyed) return;
+      const reason = providerFailureReason(error);
+      return res.status(502).json({ error: `Voice transcription failed (${reason}). Please try again or type your message.` });
+    }
+  });
 
   router.post('/npc/respond', async (req, res) => {
     const body = req.body ?? {};

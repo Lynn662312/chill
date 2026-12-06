@@ -397,3 +397,13 @@ for (const role of ['sales', 'analyst']) test(`${role === 'sales' ? 'Sales' : 'P
   const retry=createInitialMemory(role,2);
   assert.equal((await post('/api/evaluate',{memory:retry})).json.overallScore,0);
 });
+
+test('POST /api/stt validates audio payload and returns friendly 503 when STT keys are unset', async t => {
+  const { post } = await service(t, { env: {} });
+  const empty = await post('/api/stt', {});
+  assert.equal(empty.status, 400);
+  const sampleBase64 = Buffer.from('fake-webm-audio-data').toString('base64');
+  const unconfigured = await post('/api/stt', { audioBase64: sampleBase64, mimeType: 'audio/webm' });
+  assert.equal(unconfigured.status, 503);
+  assert.match(unconfigured.json.error, /not configured/i);
+});

@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Eye,
   FileText,
+  HelpCircle,
   Laptop,
   Mic,
   MicOff,
@@ -23,6 +24,7 @@ import { LEARN_CARDS, trackMemoryChange } from './logic/simulationEvents';
 import { SessionScope } from './logic/sessionScope';
 import { PauseMenu } from './components/PauseMenu';
 import { fallbackNpc, fallbackMeeting, deterministicEvaluation } from './logic/fallbacks';
+import { ControlsManualModal } from './components/ControlsManualModal';
 import { HandbookModal } from './components/HandbookModal';
 import { MeetingOverlay } from './components/MeetingOverlay';
 import { WindowsOS } from './components/WindowsOS';
@@ -135,6 +137,7 @@ export default function App() {
   const [androidOpen, setAndroidOpen] = useState(false);
   const [handbookOpen, setHandbookOpen] = useState(false);
   const [notesPanelOpen, setNotesPanelOpen] = useState(false);
+  const [manualOpen, setManualOpen] = useState(false);
   const [finalizeConfirmOpen, setFinalizeConfirmOpen] = useState(false);
   // HDMI cable: one end always stays in the meeting-room hub. The player can hold the other end.
   const [hdmiHeld, setHdmiHeld] = useState(false);
@@ -173,6 +176,7 @@ export default function App() {
 
   // Voice + Text Input Bar
   const [isListening, setIsListening] = useState(false);
+  const [isTranscribing, setIsTranscribing] = useState(false);
   const [interimSpeech, setInterimSpeech] = useState('');
   const [typedInput, setTypedInput] = useState('');
   const [isNpcThinking, setIsNpcThinking] = useState(false);
@@ -207,6 +211,7 @@ export default function App() {
     callScope.pause();
     voiceEngine.setPaused(true);
     setIsListening(false);
+    setIsTranscribing(false);
     setInterimSpeech('');
     setIsNpcThinking(false);
     setActiveSpeaker(previous => previous ? { ...previous, isSpeaking: false } : null);
@@ -255,7 +260,7 @@ export default function App() {
     () => getActiveObjective({ memory, hdmiStage, visitorAtDesk, laptopPlaced }),
     [memory, hdmiStage, visitorAtDesk, laptopPlaced]
   );
-  const controlsLocked = paused || phase !== 'office' || pcOpen || phoneOpen || androidOpen || handbookOpen || notesPanelOpen || finalizeConfirmOpen;
+  const controlsLocked = paused || phase !== 'office' || pcOpen || phoneOpen || androidOpen || handbookOpen || notesPanelOpen || manualOpen || finalizeConfirmOpen;
   const isOnPhoneCall = activePhoneTarget !== null;
   const voiceOnlyCall = isOnPhoneCall && !typedCalls;
   const pendingLearnCardId = memory.learnCardIds.find(id => !memory.dismissedLearnCardIds.includes(id));
@@ -318,10 +323,24 @@ export default function App() {
   useEffect(() => {
     if (phase !== 'office') return;
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === '?' && !e.repeat) {
+        if (
+          pausedRef.current ||
+          e.target instanceof HTMLInputElement ||
+          e.target instanceof HTMLTextAreaElement ||
+          e.target instanceof HTMLSelectElement
+        ) {
+          return;
+        }
+        e.preventDefault();
+        setManualOpen((v) => !v);
+        return;
+      }
       if (e.key !== 'Escape' || e.repeat) return;
       if (pausedRef.current) resumeShift();
       else if (finalizeConfirmOpen) setFinalizeConfirmOpen(false);
       else if (activePcId) { setActivePcId(null); if (cameraPreset !== 'meeting') setCameraPreset('desk'); }
+      else if (manualOpen) setManualOpen(false);
       else if (handbookOpen) setHandbookOpen(false);
       else if (notesPanelOpen) setNotesPanelOpen(false);
       else if (androidOpen) setAndroidOpen(false);
@@ -331,7 +350,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [phase, activePcId, cameraPreset, finalizeConfirmOpen, handbookOpen, notesPanelOpen, androidOpen, phoneOpen, pauseShift, resumeShift]);
+  }, [phase, activePcId, cameraPreset, finalizeConfirmOpen, manualOpen, handbookOpen, notesPanelOpen, androidOpen, phoneOpen, pauseShift, resumeShift]);
 
   // Press V to toggle 1st / 3rd person view when walking in office
   useEffect(() => {
@@ -668,6 +687,7 @@ export default function App() {
     setSessionKey(key => key + 1);
     setIsNpcThinking(false);
     setIsListening(false);
+    setIsTranscribing(false);
     setInterimSpeech('');
     setTypedInput('');
     setMeetingSpeakerTurn('boss');
@@ -684,6 +704,7 @@ export default function App() {
     setAndroidOpen(false);
     setHandbookOpen(false);
     setNotesPanelOpen(false);
+    setManualOpen(false);
     setFinalizeConfirmOpen(false);
     setHdmiHeld(false);
     setLaptopPlaced(false);
@@ -939,7 +960,7 @@ export default function App() {
     setActivePcId(null);
     setPhoneOpen(false);
     setHandbookOpen(false);
-    setNotesPanelOpen(false);
+    setManualOpen(false);
     if (call) {
       voiceEngine.playPhoneConnectClick(true);
       showToast(`Call with ${call.label} ended: you walked into the meeting room.`);
@@ -1067,34 +1088,54 @@ export default function App() {
     [cameraPreset, activePhoneTarget, readConversationSpace, queryNpc, submitMeetingPitch, typedCalls]
   );
 
-  // Toggle Web Speech API mic
+  // Toggle Web Speech API / MediaRecorder STT mic
   const handleToggleMic = useCallback(() => {
-    if (pausedRef.current) return;
+    if (pausedRef.current || isTranscribing) return;
     const sessionToken = sessionScope.token();
     const callToken = callScope.token();
     const stillCurrent = () => sessionScope.isCurrent(sessionToken) && callScope.isCurrent(callToken);
     if (isListening) {
-      voiceEngine.stopListening();
+      voiceEngine.stopListening(true);
       setIsListening(false);
       return;
     }
 
     voiceEngine.stopSpeaking();
+    setErrorBanner(null);
     setInterimSpeech('');
     const started = voiceEngine.startListening({
       continuous: cameraPreset === 'meeting',
+      onModeChange: (mode) => {
+        if (!stillCurrent()) return;
+        if (mode === 'recorder') {
+          setInterimSpeech('Listening… click Mic when finished');
+        }
+      },
+      onTranscribingChange: (busy) => {
+        if (stillCurrent()) setIsTranscribing(busy);
+      },
       onInterim: (text) => { if (stillCurrent()) setInterimSpeech(text); },
       onFinal: (finalText) => {
         if (!stillCurrent()) return;
         setInterimSpeech('');
         setIsListening(false);
+        setIsTranscribing(false);
         handleStudentSpeech(finalText, true);
       },
-      onError: () => {
+      onError: (kind, reason) => {
         if (!stillCurrent()) return;
         setIsListening(false);
+        setIsTranscribing(false);
         setInterimSpeech('');
-        setErrorBanner('Voice needs microphone access. Allow the mic in your browser settings.');
+        if (kind === 'no-speech') {
+          showToast(reason);
+          return;
+        }
+        setErrorBanner(reason);
+        if (activePhoneRef.current && !typedCalls) {
+          setTypedCalls(true);
+          showToast('Voice input is blocked or unavailable here — typing is now enabled for calls.');
+        }
       },
       onEnd: () => {
         if (!stillCurrent()) return;
@@ -1105,8 +1146,12 @@ export default function App() {
       setIsListening(true);
     } else {
       setErrorBanner('Voice input is not available in this browser.');
+      if (activePhoneRef.current && !typedCalls) {
+        setTypedCalls(true);
+        showToast('Voice input is unavailable — typing is now enabled for calls.');
+      }
     }
-  }, [isListening, cameraPreset, handleStudentSpeech, sessionScope, callScope]);
+  }, [isListening, isTranscribing, cameraPreset, handleStudentSpeech, sessionScope, callScope, showToast, typedCalls]);
 
   // Pure Manual Phone Dialing (supports Desk Phone & Holdable Android Phone across all 50 leads + Agency!)
   const handlePlaceCall = useCallback(
@@ -1315,11 +1360,13 @@ export default function App() {
     voiceEngine.stopSpeaking();
     voiceEngine.stopListening();
     setIsListening(false);
+    setIsTranscribing(false);
     setActivePcId(null);
     setPhoneOpen(false);
     setAndroidOpen(false);
     setHandbookOpen(false);
     setNotesPanelOpen(false);
+    setManualOpen(false);
     setPhase('evaluating');
     setErrorBanner(null);
 
@@ -1412,9 +1459,23 @@ export default function App() {
       {/* Semi-Transparent Start Screen Overlay ("CAREER SIM" + 2 Buttons) */}
       {phase === 'select' && <CareerSelect onSelectRole={startRole} />}
 
-      {/* Minimal Top-Right Controls ONLY: 1st/3rd View + End Day */}
+      {/* Top-Right Controls: Controls Manual (?), Pause/Settings, 1st/3rd View, End Day */}
       {phase === 'office' && (
         <header className="fixed top-4 right-4 z-30 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setManualOpen((v) => !v)}
+            aria-label="Controls manual"
+            title="Controls manual (?)"
+            className={`px-3 py-2 h-10 flex items-center justify-center gap-1.5 rounded-lg border text-xs font-semibold shadow-lg whitespace-nowrap cursor-pointer transition-colors ${
+              manualOpen
+                ? 'bg-amber-500 border-amber-300 text-stone-950'
+                : 'bg-stone-900/85 border-white/20 text-stone-100 hover:bg-stone-800'
+            }`}
+          >
+            <HelpCircle className="w-4 h-4 text-amber-400" aria-hidden="true" />
+            <span>?</span>
+          </button>
           <button type="button" onClick={pauseShift} aria-label="Pause and settings" title="Pause (Esc)"
             className="w-10 h-10 flex items-center justify-center rounded-lg bg-stone-900/85 border border-white/20 text-stone-100 shadow-lg hover:bg-stone-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300">
             <Settings className="w-4 h-4" aria-hidden="true" />
@@ -1543,7 +1604,11 @@ export default function App() {
       {notesPanelOpen && !pcOpen && (
         <aside
           aria-label="Notes"
-          className="fixed bottom-20 left-1/2 -translate-x-1/2 z-30 w-[min(92vw,520px)] bg-stone-950/88 text-stone-100 rounded-2xl border border-white/20 shadow-2xl p-4 space-y-2.5"
+          className={
+            cameraPreset === 'meeting'
+              ? 'fixed bottom-36 right-4 sm:right-6 z-40 w-[min(92vw,420px)] bg-stone-950/92 text-stone-100 rounded-2xl border border-white/20 shadow-2xl p-4 space-y-2.5'
+              : 'fixed bottom-20 left-1/2 -translate-x-1/2 z-30 w-[min(92vw,520px)] bg-stone-950/88 text-stone-100 rounded-2xl border border-white/20 shadow-2xl p-4 space-y-2.5'
+          }
         >
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -1666,20 +1731,26 @@ export default function App() {
                 disabled={voiceOnlyCall}
                 value={
                   voiceOnlyCall
-                    ? isListening && interimSpeech
-                      ? interimSpeech
-                      : ''
-                    : isListening && interimSpeech
-                      ? interimSpeech
-                      : typedInput
+                    ? isTranscribing
+                      ? 'Transcribing speech…'
+                      : isListening && interimSpeech
+                        ? interimSpeech
+                        : ''
+                    : isTranscribing
+                      ? 'Transcribing speech…'
+                      : isListening && interimSpeech
+                        ? interimSpeech
+                        : typedInput
                 }
                 onChange={(e) => setTypedInput(e.target.value)}
                 placeholder={
                   voiceOnlyCall
                     ? 'Voice only during calls'
-                    : isNpcThinking
-                      ? 'Waiting for a reply…'
-                      : 'Say or type something…'
+                    : isTranscribing
+                      ? 'Transcribing speech…'
+                      : isNpcThinking
+                        ? 'Waiting for a reply…'
+                        : 'Say or type something…'
                 }
                 className="flex-1 bg-transparent text-sm text-white placeholder:text-stone-300/75 focus:outline-none select-text disabled:cursor-not-allowed disabled:opacity-75"
               />
@@ -1687,9 +1758,9 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleToggleMic}
-                disabled={isNpcThinking}
+                disabled={isNpcThinking || isTranscribing}
                 aria-label={isListening ? 'Stop mic' : 'Use mic'}
-                title={isListening ? 'Stop mic' : 'Speak with mic'}
+                title={isTranscribing ? 'Transcribing speech…' : isListening ? 'Stop mic' : 'Speak with mic'}
                 className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors shrink-0 cursor-pointer disabled:opacity-45 ${
                   isListening
                     ? 'bg-red-600 text-white'
@@ -1771,13 +1842,21 @@ export default function App() {
             submitMeetingPitch('');
           }}
           isListening={isListening}
+          isTranscribing={isTranscribing}
           onToggleMic={handleToggleMic}
           liveTranscriptPreview={interimSpeech}
           collectedWordsCount={collectedWordsCount}
           isProcessing={isNpcThinking}
           onSendTypedPitch={(text) => submitMeetingPitch(text)}
+          notesOpen={notesPanelOpen}
+          onToggleNotes={() => setNotesPanelOpen((v) => !v)}
           canGenerateResults={canGenerateResults}
         />
+      )}
+
+      {/* Controls Manual Modal (? button / ? key) */}
+      {phase === 'office' && manualOpen && (
+        <ControlsManualModal onClose={() => setManualOpen(false)} />
       )}
 
       {/* Clickable 3D Handwritten Handbook Modal */}
